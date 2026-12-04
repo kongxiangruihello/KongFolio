@@ -318,17 +318,16 @@ extension Workspace {
         if scheduleSave { scheduleReadingRecord() }
         scheduleRecovery()
     }
-    /// What to select on the page for a search hit.
-    func searchSelection(for hit: SearchHit) -> PDFSelection? {
-        guard let page else { return nil }
-        guard let strips = hit.strips else { return page.selection(for: hit.range) }
+    func searchHighlightRects(for hit: SearchHit, on page: PDFPage) -> [CGRect] {
         let crop = page.bounds(for: .cropBox)
-        var combined: PDFSelection?
-        for strip in strips {
-            guard let part = page.selection(for: OrderedText.pageRect(forFraction: strip, cropBox: crop, rotation: page.rotation)) else { continue }
-            if let existing = combined { existing.add(part) } else { combined = part }
+        if let strips = hit.strips {
+            return strips.map { OrderedText.pageRect(forFraction: $0, cropBox: crop, rotation: page.rotation) }
+                .map { $0.intersection(crop) }.filter { !$0.isEmpty }
         }
-        return combined
+        guard let match = page.selection(for: hit.range) else { return [] }
+        let lines = match.selectionsByLine()
+        return (lines.isEmpty ? [match] : lines).map { $0.bounds(for: page).intersection(crop) }
+            .filter { !$0.isEmpty }
     }
 
     func resumePDFSearchIfNeeded() {
@@ -378,6 +377,8 @@ extension Workspace {
         }
     }
     func resetPDFSearch(message: String = "") {
+        revealedSearchHit = nil
+        (pdfView as? DrawingPDFView)?.refreshSearchHighlight()
         searchGeneration = UUID()
         searchTask?.cancel()
         searchTask = nil
@@ -388,14 +389,24 @@ extension Workspace {
 
     func cancelSearch053() { resetPDFSearch(message:"已停止搜索") }
     func goToSearch(_ hit: SearchHit, remember: Bool = true) {
+        guard let target = document.page(at: hit.page) else { return }
         searchCursor = searchResults.firstIndex { $0.id == hit.id }
         if remember, let index = searchCursor {
             rememberHomePDFSearch(query:hit.query ?? search,match:.init(page:hit.page,range:hit.range,strips:hit.strips,index:index))
         }
-        selectPage(hit.page, readingReference:true)
-        guard let selection = searchSelection(for: hit) else { return }
-        if let page { let bounds = selection.bounds(for: page); readingPoint = CGPoint(x: bounds.minX, y: bounds.maxY + 20) }
-        pdfView?.setCurrentSelection(selection, animate: true); pdfView?.go(to: selection)
+        revealedSearchHit = hit
+        selectPage(hit.page, readingReference: true)
+        let rects = searchHighlightRects(for: hit, on: target)
+        let match = rects.reduce(CGRect.null) { $0.union($1) }
+        if !match.isNull {
+            readingPoint = CGPoint(x: match.minX, y: match.maxY + 20)
+        }
+        guard let view = pdfView, view.document === document else { return }
+        (view as? DrawingPDFView)?.hideSelectionToolbar()
+        view.clearSelection()
+        if let readingPoint { view.go(to: PDFDestination(page: target, at: readingPoint)) }
+        else { view.go(to: target) }
+        (view as? DrawingPDFView)?.refreshSearchHighlight()
     }
     private func rememberHomePDFSearch(query: String, match: HomeReadingSearch.PDFMatch? = nil) {
         guard let path = displayPath else { return }
@@ -405,12 +416,12 @@ extension Workspace {
     /// Copies the selected text (or the page being read, when nothing is selected) in reading order. On a vertical page
     /// that was recognised here that means a line per column, right to left; PDFKit's own copy would read the columns
     /// left to right. Other selections are copied as PDFKit gives them.
-    func copyInReadingOrder() {
+    func copyInReadingOrder(pasteboard: NSPasteboard = .general) {
         guard count > 0 else { return }
         func put(_ text: String, _ note: String) {
             guard !text.isEmpty else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
             status = note
         }
         guard let chosen = pdfView?.currentSelection, !(chosen.string ?? "").isEmpty else {

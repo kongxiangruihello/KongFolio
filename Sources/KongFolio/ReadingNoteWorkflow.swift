@@ -246,10 +246,14 @@ enum ReadingExcerptCopyFormat: String, CaseIterable {
         }
     }
 
-    @MainActor func copy(_ record:ReadingRecord,defaults:UserDefaults = .standard) {
+    @MainActor @discardableResult
+    func copy(_ record: ReadingRecord, defaults: UserDefaults = .standard,
+              rememberFormat: Bool = true, pasteboard: NSPasteboard = .general) -> Bool {
         let value = text(record)
-        guard !value.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        if NSPasteboard.general.setString(value,forType:.string) { defaults.set(rawValue,forKey:Self.key) }
+        guard !value.isEmpty else { return false }
+        pasteboard.clearContents()
+        guard pasteboard.setString(value, forType: .string) else { return false }
+        if rememberFormat { defaults.set(rawValue, forKey: Self.key) }
+        return true
     }
 }

@@ -52,7 +52,7 @@ struct PDFSelectionActions: View {
             if let insertInNote {
                 action("加入当前笔记",icon:"text.append",help:noteTargetTitle.map { "加入《" + $0 + "》" } ?? "加入当前笔记",perform:insertInNote)
             }
-            action("复制",icon:"doc.on.doc",help:"按上次选择的格式复制",perform:copy)
+            action("引用复制", icon: "doc.on.doc", help: "复制所选原文和出处", showTitle: true, perform: copy)
             if let copyAs {
                 Menu {
                     ForEach([ReadingExcerptCopyFormat.citation, .text, .markdown],id:\.self) { format in
