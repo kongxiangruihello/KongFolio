@@ -189,6 +189,62 @@ final class PDFSelectionActionsTests: XCTestCase {
         XCTAssertTrue(store.journal.state.records.isEmpty)
     }
 
+    @MainActor func testSearchHighlightsOnlyTheHitAndCitationCopyKeepsPlainCopySeparate() throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = Workspace(storage: root)
+        let quote = "exact keyword"
+        workspace.document = try TextImport.render("Before " + quote + " after", markdown: false)
+        workspace.bibliography.title = "Citation source"
+        let page = try XCTUnwrap(workspace.document.page(at: 0))
+        let pageText = try XCTUnwrap(page.string) as NSString
+        let range = pageText.range(of: quote)
+        XCTAssertNotEqual(range.location, NSNotFound)
+        let selected = try XCTUnwrap(page.selection(for: range))
+        let otherDocument = try TextImport.render("Second page match", markdown: false)
+        let secondPage = try XCTUnwrap(otherDocument.page(at: 0))
+        workspace.document.insert(secondPage, at: 1)
+        let secondRange = (try XCTUnwrap(secondPage.string) as NSString).range(of: "match")
+        XCTAssertNotEqual(secondRange.location, NSNotFound)
+        let first = SearchHit(page: 0, range: range, snippet: quote)
+        let second = SearchHit(page: 1, range: secondRange, snippet: "match")
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 650, height: 560),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = DrawingPDFView(frame: window.contentLayoutRect)
+        window.contentView = view
+        view.workspace = workspace
+        view.document = workspace.document
+        workspace.pdfView = view
+        window.orderFront(nil)
+        view.layoutDocumentView()
+        workspace.searchResults = [first, second]
+
+        workspace.goToSearch(first)
+        XCTAssertEqual(view.searchHighlightRects, [selected.bounds(for: page)])
+        XCTAssertNil(view.currentSelection?.string)
+        workspace.goToSearch(second)
+        XCTAssertEqual(view.currentPage, secondPage)
+        XCTAssertEqual(view.searchHighlightRects, [try XCTUnwrap(secondPage.selection(for: secondRange)).bounds(for: secondPage)])
+        XCTAssertTrue(page.annotations.isEmpty)
+        XCTAssertTrue(secondPage.annotations.isEmpty)
+        workspace.resetPDFSearch()
+        XCTAssertTrue(view.searchHighlightRects.isEmpty)
+
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        view.setCurrentSelection(selected, animate: false)
+        XCTAssertTrue(workspace.copyPDFSelection(selected, as: .citation, pasteboard: pasteboard))
+        let citation = try XCTUnwrap(pasteboard.string(forType: .string))
+        XCTAssertTrue(citation.hasPrefix(quote))
+        XCTAssertTrue(citation.contains("Citation source"))
+        XCTAssertTrue(citation.contains("1"))
+        workspace.copyInReadingOrder(pasteboard: pasteboard)
+        XCTAssertEqual(pasteboard.string(forType: .string), quote)
+    }
+
     @MainActor func testSelectionActionsFitRegularAndNarrowPDFPanes() throws {
         _ = NSApplication.shared
         for compact in [false,true] {

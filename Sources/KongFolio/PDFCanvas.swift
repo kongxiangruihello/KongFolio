@@ -35,6 +35,7 @@ private struct NativePDFCanvas: NSViewRepresentable {
             if let previous = view.workspace, previous.pdfView === view { previous.pdfView = nil }
             context.coordinator.resetPosition()
             view.clearSourceHighlight()
+            view.clearSearchHighlight()
             view.cancelExcerptSelections()
             view.cancelImageExcerptSelections()
         }
@@ -61,6 +62,7 @@ private struct NativePDFCanvas: NSViewRepresentable {
         let layoutChanged = view.displayMode != display
         if replaced {
             view.clearSourceHighlight()
+            view.clearSearchHighlight()
             view.cancelExcerptSelections()
             view.cancelImageExcerptSelections()
             view.dismissCommentEditor()
@@ -89,6 +91,7 @@ private struct NativePDFCanvas: NSViewRepresentable {
         if context.coordinator.revision != workspace.revision { view.layoutDocumentView(); context.coordinator.revision = workspace.revision }
         context.coordinator.observeScroll(view: view)
         view.refreshPageTextSelection()
+        view.refreshSearchHighlight()
         if replaced || layoutChanged { view.needsDisplay = true }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -180,6 +183,29 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
     }
     override func layout() { super.layout(); readingGuide.needsDisplay = true; refreshSourceHighlight() }
     private var sourceHighlight: ReadingSourceOverlay?
+    var searchHighlightRects: [CGRect] { searchHighlight?.rects ?? [] }
+    private var searchHighlight: ReadingSourceOverlay?
+    private var displayedSearchHitID: UUID?
+
+    func refreshSearchHighlight() {
+        guard let workspace, document === workspace.document, let hit = workspace.revealedSearchHit,
+              let page = document?.page(at: hit.page) else { clearSearchHighlight(); return }
+        guard displayedSearchHitID != hit.id else { return }
+        clearSearchHighlight()
+        displayedSearchHitID = hit.id
+        let rects = workspace.searchHighlightRects(for: hit, on: page)
+        guard !rects.isEmpty else { return }
+        let overlay = ReadingSourceOverlay(pdfView: self, page: page, rects: rects, color: .systemYellow)
+        searchHighlight = overlay
+        addSubview(overlay, positioned: .above, relativeTo: nil)
+    }
+
+    func clearSearchHighlight() {
+        displayedSearchHitID = nil
+        searchHighlight?.removeFromSuperview()
+        searchHighlight = nil
+    }
+
     private var pageTextHighlight: ReadingSourceOverlay?
     private var highlightedPageText: PDFPageTextSelection?
     private var pressedPageText: (page: PDFPage, index: Int)?
@@ -217,6 +243,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
     func refreshSourceHighlight() {
         positionCommentEditor()
         sourceHighlight?.needsDisplay = true
+        searchHighlight?.needsDisplay = true
         pageTextHighlight?.needsDisplay = true
         excerptSelectionOverlays.forEach { $0.needsDisplay = true }
         imageExcerptOverlays.forEach { $0.needsDisplay = true }
@@ -303,6 +330,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
     /// SwiftUI may cache the native view after a tab disappears. Drop its PDF and overlays explicitly.
     func releaseReadingResources() {
         pressedPageText = nil
+        clearSearchHighlight()
         highlightedPageText = nil
         pageTextHighlight?.removeFromSuperview()
         pageTextHighlight = nil
@@ -585,11 +613,10 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
             return
         }
         let match = workspace.readingExcerpt(from:selected,trackVisual:false).flatMap { workspace.store?.existingReadingExcerpt($0) }
-        let copySelection: (ReadingExcerptCopyFormat) -> Void = { [weak self, weak workspace] format in
-            guard let workspace, var capture = workspace.readingExcerpt(from:selected,trackVisual:false) else { return }
-            if let text = selected.string { capture.quote = text }
-            format.copy(capture,defaults:workspace.readingDefaults)
-            self?.hideSelectionToolbar()
+        let copySelection: (ReadingExcerptCopyFormat, Bool) -> Void = { [weak self, weak workspace] format, rememberFormat in
+            if workspace?.copyPDFSelection(selected, as: format, rememberFormat: rememberFormat) == true {
+                self?.hideSelectionToolbar()
+            }
         }
         let noteTarget = workspace.store?.citationNoteTarget
         let toolbar = PDFSelectionActions(
@@ -607,8 +634,8 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
                 if workspace.store?.insertPDFSelectionInNote(from:workspace,selection:selected,expectedNoteID:noteTarget?.id) == true { self?.hideSelectionToolbar() }
             } : nil,
             noteTargetTitle:noteTarget?.displayTitle,
-            copy: { [weak workspace] in copySelection(.preferred(workspace?.readingDefaults ?? .standard)) },
-            copyAs:copySelection,
+            copy: { copySelection(.citation, false) },
+            copyAs: { copySelection($0, true) },
             openExisting:match.map { record in { [weak self, weak workspace] in
                 workspace?.store?.revealCapturedExcerpt(record,message:"已打开已有摘录")
                 self?.hideSelectionToolbar()

@@ -51,6 +51,13 @@ extension Workspace {
         return true
     }
 
+    func copyPDFSelection(_ selection: PDFSelection, as format: ReadingExcerptCopyFormat,
+                          rememberFormat: Bool = false, pasteboard: NSPasteboard = .general) -> Bool {
+        guard let text = selection.string, var capture = readingExcerpt(from: selection, trackVisual: false) else { return false }
+        capture.quote = text
+        return format.copy(capture, defaults: readingDefaults, rememberFormat: rememberFormat, pasteboard: pasteboard)
+    }
+
     func readingExcerpt(from selection: PDFSelection,trackVisual:Bool = true) -> ReadingRecord? {
         guard let raw = selection.string else { return nil }
         let quote = ExcerptText.tidy(raw)

@@ -121,6 +121,7 @@ import UniformTypeIdentifiers
         }
     }
     var searchGeneration = UUID()
+    var revealedSearchHit: SearchHit?
     @Published var recentFiles: [String] = []
     @Published var recoveryStatus = ""
     @Published var readingRuler = ReadingRuler() { didSet { scheduleReadingRuler() } }
