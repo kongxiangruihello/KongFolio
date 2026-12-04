@@ -28,8 +28,13 @@ struct PDFSelectionActions: View {
                     action("取消", icon: "xmark", help: "取消增加选区（Esc）", perform: cancelSelection)
                 }
             } else { standardActions }
-            if let addSelection {
-                action("增加选区", icon: "plus", help: "保留当前选区，再用鼠标选择其他区域", showTitle: true, perform: addSelection)
+            if addSelection != nil || (compact && cancelSelection == nil) {
+                HStack(spacing: 4) {
+                    if let addSelection {
+                        action("增加选区", icon: "plus", help: "保留当前选区，再用鼠标选择其他区域", showTitle: true, perform: addSelection)
+                    }
+                    if compact && cancelSelection == nil { citationCopyActions }
+                }
             }
         }
         .font(.system(size: 13, weight: .semibold))
@@ -42,7 +47,7 @@ struct PDFSelectionActions: View {
     }
 
     private var standardActions: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             if let openExisting {
                 action("打开已有摘录",icon:"text.quote",help:"此处已经摘录，打开原有记录",primary:true,perform:openExisting)
             } else {
@@ -52,16 +57,7 @@ struct PDFSelectionActions: View {
             if let insertInNote {
                 action("加入当前笔记",icon:"text.append",help:noteTargetTitle.map { "加入《" + $0 + "》" } ?? "加入当前笔记",perform:insertInNote)
             }
-            action("引用复制", icon: "doc.on.doc", help: "复制所选原文和出处", showTitle: true, perform: copy)
-            if let copyAs {
-                Menu {
-                    ForEach([ReadingExcerptCopyFormat.citation, .text, .markdown],id:\.self) { format in
-                        Button(format.rawValue) { copyAs(format) }
-                    }
-                } label: { AppIcon("chevron.down").font(.system(size:8,weight:.semibold)) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("选择复制格式").accessibilityLabel("选择复制格式")
-            }
+            if !compact { citationCopyActions }
             if editable {
                 if let comment {
                     action("评论", icon: "text.bubble", help: "在所选文字旁添加 PDF 评论", perform: comment)
@@ -77,6 +73,25 @@ struct PDFSelectionActions: View {
                 .accessibilityLabel("标注")
                 .help("高亮、下划线、删除线和批注")
                 .popover(isPresented:$showMarkup,arrowEdge:.bottom) { markupOptions }
+            }
+        }
+    }
+
+    private var citationCopyActions: some View {
+        HStack(spacing: 2) {
+            Button(action: copy) {
+                Text("引用复制").lineLimit(1)
+            }
+            .buttonStyle(PDFSelectionActionStyle(primary: false, horizontalPadding: 6))
+            .help("复制所选原文和出处")
+            if let copyAs {
+                Menu {
+                    ForEach([ReadingExcerptCopyFormat.citation, .text, .markdown],id:\.self) { format in
+                        Button(format.rawValue) { copyAs(format) }
+                    }
+                } label: { AppIcon("chevron.down").font(.system(size:8,weight:.semibold)) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("选择复制格式").accessibilityLabel("选择复制格式")
             }
         }
     }
@@ -134,11 +149,12 @@ struct PDFSelectionActions: View {
 
 private struct PDFSelectionActionStyle: ButtonStyle {
     let primary: Bool
+    var horizontalPadding: CGFloat = 8
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(primary ? Color.white : Color.primary)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, horizontalPadding)
             .frame(minWidth: 32, minHeight: 31)
             .background(primary ? Color(nsColor: .systemBlue).opacity(configuration.isPressed ? 0.76 : 1)
                                 : Color.primary.opacity(configuration.isPressed ? 0.15 : 0.055),
