@@ -73,7 +73,7 @@ jobs:
         if: always()
         run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
 
-  release-v06065:
+  release-v06066:
     needs: macos
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
@@ -81,12 +81,12 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: release-v0.60.65
+      group: release-v0.60.66
       cancel-in-progress: false
     env:
-      TAG: v0.60.65
-      VERSION: 0.60.65
-      BUILD_NUMBER: 152
+      TAG: v0.60.66
+      VERSION: 0.60.66
+      BUILD_NUMBER: 153
     steps:
       - uses: actions/checkout@v4
       - name: Check release version and tag

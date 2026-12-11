@@ -10,6 +10,7 @@ struct FunctionToolbar: View {
     @State private var showToolbarSettings = false
     @State private var toolbarWidth: CGFloat = 800
     @State private var toolbarDrop: ReaderToolDropPosition?
+    @State private var favoriteError: String?
     @State private var homeRecentFiles: [String] = []
     @AppStorage(LayoutKeys.sidebar) private var showNavigation = true
     @AppStorage(LayoutKeys.inspector) private var showInspector = true
@@ -60,21 +61,28 @@ struct FunctionToolbar: View {
                     .frame(maxWidth: .infinity)
                 }
                 Menu {
+                    FavoriteMenuItems(library: store.library) { book in
+                        do { try store.openLibraryBook(book) }
+                        catch { favoriteError = error.localizedDescription }
+                    }
+                    Divider()
                     if count < 1 { Button("新建笔记") { store.newNote() } }
                     if count < 2 { Button("新建 PDF") { store.showPDFCreation = true } }
                     if count < 3 {
                         Menu("最近文件") { recentFileItems }
                         Divider()
                     }
-                    Button("后台任务…") { store.showBackgroundJobs = true }
-                    Button("启动恢复与阅读内存…") { store.showReadingSettings = true }
-                    Button("检查更新…") { AppUpdateWindow.shared.show() }
+                    Menu("更多功能") {
+                        Button("后台任务…") { store.showBackgroundJobs = true }
+                        Button("启动恢复与阅读内存…") { store.showReadingSettings = true }
+                        Button("检查更新…") { AppUpdateWindow.shared.show() }
+                    }
                 } label: {
-                    HomeToolbarLabel("更多", symbol: "ellipsis", showsTitle: false)
+                    HomeToolbarLabel("收藏", symbol: "star.fill", showsChevron: true)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden)
                 .frame(maxWidth: .infinity)
-                .help("更多")
+                .help("打开书架收藏").accessibilityLabel("收藏")
             }
             .buttonStyle(.plain)
             .padding(.horizontal, HomeWorkspaceLayout.toolbarInset)
@@ -82,6 +90,9 @@ struct FunctionToolbar: View {
         }
         .frame(height: 44)
         .background(.bar)
+        .alert("无法打开收藏", isPresented: Binding(get: { favoriteError != nil }, set: { if !$0 { favoriteError = nil } })) {
+            Button("好", role: .cancel) { }
+        } message: { Text(favoriteError ?? "") }
         .onAppear {
             let file = store.storage.appendingPathComponent("Recent.json")
             homeRecentFiles = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: file))) ?? []
@@ -103,8 +114,8 @@ struct FunctionToolbar: View {
     private var documentToolbar: some View {
         GeometryReader { proxy in
             let showsQueue = context == .pdf && workspace?.id == store.shelfQueueReadingTab
-            let issueWidth: CGFloat = issueInfo == nil ? 0 : 40
-            let availableWidth = max(0,proxy.size.width-(showsQueue ? 40 : 0)-issueWidth)
+            let extraWidth: CGFloat = (issueInfo == nil ? 0 : 40) + (context == .pdf ? 40 : 0)
+            let availableWidth = max(0,proxy.size.width-(showsQueue ? 40 : 0)-extraWidth)
             let visible = profile.visible(width:availableWidth,context:context)
             let overflow = profile.hidden(width:availableWidth,context:context)
             HStack(spacing:0) {
@@ -112,6 +123,11 @@ struct FunctionToolbar: View {
                     PDFReaderPageControls(workspace: workspace).id(workspace.id)
                 }
                 ForEach(visible) { action in draggableTool(action) }
+                if context == .pdf, let workspace {
+                    PDFFavoriteButton(workspace: workspace, library: store.library)
+                        .id(workspace.id)
+                        .frame(width: 40)
+                }
                 if let issueInfo {
                     ToolbarControlSurface {
                         Menu {
@@ -158,10 +174,10 @@ struct FunctionToolbar: View {
             .foregroundStyle(context == .pdf ? PDFToolbarPalette.graphite(colorScheme) : Color(nsColor: .secondaryLabelColor))
             .environment(\.toolbarIconTone, context == .pdf ? PDFToolbarPalette.graphite(colorScheme) : nil)
             .padding(.horizontal,12)
-            .frame(maxWidth:CGFloat(visible.count+1)*128+(showsQueue ? 40 : 0)+issueWidth+(context == .pdf ? ReaderToolbarProfile.pageControlWidth : 0))
+            .frame(maxWidth:CGFloat(visible.count+1)*128+(showsQueue ? 40 : 0)+extraWidth+(context == .pdf ? ReaderToolbarProfile.pageControlWidth : 0))
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:visible.isEmpty ? .trailing : .center)
-            .onAppear { toolbarWidth = proxy.size.width }
-            .onChange(of:proxy.size.width) { _,width in toolbarWidth = width }
+            .onAppear { toolbarWidth = availableWidth }
+            .onChange(of:availableWidth) { _,width in toolbarWidth = width }
         }.frame(height:44)
         .background(.bar)
         .task(id: context == .pdf ? workspace?.displayPath : nil) { refreshIssue() }
@@ -546,5 +562,62 @@ private struct PDFToolbarToolsMenu: View {
             else { AppIcon("square.grid.2x2").frame(width:28,height:28) }
         }.menuStyle(.borderlessButton).menuIndicator(.hidden)
             .help("PDF 工具：拆分、裁剪、清除空白边、压缩与转换").accessibilityLabel("PDF 工具")
+    }
+}
+
+private struct FavoriteMenuItems: View {
+    @ObservedObject var library: BookLibrary
+    let open: (LibraryBook) -> Void
+
+    var body: some View {
+        let favorites = library.books.filter(\.favorite)
+        if favorites.isEmpty {
+            Text("暂无收藏，请在 PDF 工具栏点击星标")
+        }
+        ForEach(favorites) { book in
+            Button(book.title.isEmpty ? URL(fileURLWithPath: book.path).lastPathComponent : book.title) {
+                open(book)
+            }.help(book.path)
+        }
+    }
+}
+
+private struct PDFFavoriteButton: View {
+    @ObservedObject var workspace: Workspace
+    @ObservedObject var library: BookLibrary
+    @State private var resolvedPath: String?
+    @State private var saving = false
+    @State private var failure: String?
+
+    var body: some View {
+        let url = workspace.projectURL ?? workspace.sourceURL
+        let selected = url.flatMap { file in
+            library.books.first { $0.path == file.path || $0.path == resolvedPath }
+        }?.favorite == true
+        let title = selected ? "取消收藏" : "收藏"
+        let supported = url.map { BookLibrary.supports($0) } ?? false
+        ToolbarControlSurface(activeTone: selected ? Color.orange : nil) {
+            Button {
+                guard let url, !saving else { return }
+                saving = true
+                Task { @MainActor in
+                    defer { saving = false }
+                    do { try await library.setDocumentFavorite(!selected, url: url) }
+                    catch { failure = error.localizedDescription }
+                }
+            } label: {
+                Image(systemName: selected ? "star.fill" : "star")
+                    .frame(width: 34, height: 32).contentShape(Rectangle())
+            }
+            .disabled(!supported || saving)
+            .help(supported ? title : "请先保存为 PDF 或项目再收藏")
+            .accessibilityLabel(title)
+        }
+        .onChange(of: url, initial: true) { _, file in
+            resolvedPath = file.map { ReadingProgress.canonicalPath($0.path) }
+        }
+        .alert("无法更改收藏", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("好", role: .cancel) { }
+        } message: { Text(failure ?? "") }
     }
 }

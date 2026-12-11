@@ -3,7 +3,7 @@ import SwiftUI
 enum HomeWorkspaceLayout {
     static let toolbarInset: CGFloat = 8
 
-    // Reserve one equal-width slot for More, even when every action fits.
+    // Reserve one equal-width slot for Favorites, even when every action fits.
     static func visibleActionCount(width: CGFloat) -> Int {
         let slots = max(0, width - 2 * toolbarInset) / 120
         return Int(min(4, max(1, slots))) - 1

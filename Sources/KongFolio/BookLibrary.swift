@@ -268,7 +268,7 @@ struct ManagedReadingShortcut: Codable, Identifiable, Equatable {
         }
         return PreparedManualBooks(books:books,identities:identities,existing:Set(catalog.books.map(\.id)))
     }
-    private func applyManualBooks(_ prepared:PreparedManualBooks, drafts:[String:ShelfImportDraft] = [:]) throws {
+    private func applyManualBooks(_ prepared:PreparedManualBooks, drafts:[String:ShelfImportDraft] = [:], favorite:Bool = false) throws {
         var next = catalog, known = Set(catalog.books.map{prepared.identities[$0.path] ?? $0.path})
         var digests = Set(catalog.books.filter{!prepared.existing.contains($0.id)}.compactMap(\.shelfDigest))
         for candidate in prepared.books where known.insert(candidate.path).inserted {
@@ -278,12 +278,35 @@ struct ManagedReadingShortcut: Codable, Identifiable, Equatable {
             if book.shelfYear == nil { book.shelfYear = candidate.shelfYear }
             book.shelfDigest = candidate.shelfDigest ?? book.shelfDigest
             book.path = candidate.path; book.bookmark = candidate.bookmark
+            if favorite { book.favorite = true }
             drafts[book.path]?.apply(to:&book)
             next.books.append(book)
             next.pendingBooks?.removeAll{$0.id == book.id}
         }
         if next != catalog { try applyShelfEdit(next,name:"添加书籍") }
     }
+    func setDocumentFavorite(_ value: Bool, url: URL) async throws {
+        if let existing = book(path: url.path) {
+            try editShelfBooks([existing.id], name: "更改收藏") { $0.favorite = value }
+            return
+        }
+        guard value else { return }
+        let snapshot = catalog
+        let prepared = try await Task.detached(priority: .utility) {
+            try Self.prepareManualBooks([url], catalog: snapshot)
+        }.value
+        try Task.checkCancellation()
+        // Another import can finish while the file digest is being computed.
+        if let existing = book(path: url.path) {
+            try editShelfBooks([existing.id], name: "更改收藏") { $0.favorite = true }
+            return
+        }
+        try applyManualBooks(prepared, favorite: true)
+        guard book(path: url.path)?.favorite == true else {
+            throw FolioError(message: "书架中已有相同内容的副本，请在个人书架中收藏该副本。")
+        }
+    }
+
     func add(_ urls:[URL]) throws { try applyManualBooks(Self.prepareManualBooks(urls,catalog:catalog)) }
     func addInBackground(_ urls:[URL],bibliography:Bibliography? = nil,drafts:[ShelfImportDraft] = []) async throws {
         let snapshot = catalog

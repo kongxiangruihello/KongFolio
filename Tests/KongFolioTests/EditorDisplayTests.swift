@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import PDFKit
 @testable import KongFolio
 
 final class EditorDisplayTests: XCTestCase {
@@ -122,7 +123,30 @@ final class EditorDisplayTests: XCTestCase {
         XCTAssertFalse(OpenTab.note(MarkdownNote(format: .markdown)).isHome)
     }
 
-    func testHomeToolbarReservesMoreAndRestoresActions() {
+    @MainActor func testToolbarFavoritesPersistAndKeepShelfMetadata() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("论语.pdf")
+        let pdf = PDFDocument()
+        pdf.insert(PDFPage(), at: 0)
+        XCTAssertTrue(pdf.write(to: url))
+        let library = BookLibrary(storage: root)
+        try await library.setDocumentFavorite(true, url: url)
+        let book = try XCTUnwrap(library.book(path: url.path))
+        XCTAssertTrue(book.favorite)
+        try library.editShelfBooks([book.id], name: "分类") { $0.category = "经学" }
+        let reopened = BookLibrary(storage: root)
+        XCTAssertEqual(reopened.book(path: url.path)?.favorite, true)
+        try await reopened.setDocumentFavorite(false, url: url)
+        XCTAssertEqual(reopened.books.first?.favorite, false)
+        XCTAssertEqual(reopened.books.first?.category, "经学")
+        try await reopened.setDocumentFavorite(true, url: url)
+        XCTAssertEqual(reopened.books.map { $0.id }, [book.id])
+        XCTAssertEqual(reopened.books.first?.favorite, true)
+    }
+
+    func testHomeToolbarReservesFavoritesAndRestoresActions() {
         for (width, expected) in [(0,0), (255,0), (256,1), (375,1), (376,2), (495,2), (496,3), (1600,3)] {
             XCTAssertEqual(HomeWorkspaceLayout.visibleActionCount(width: CGFloat(width)), expected)
         }
