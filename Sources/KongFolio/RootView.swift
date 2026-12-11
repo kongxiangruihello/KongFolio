@@ -149,7 +149,7 @@ private struct DocumentTab: View {
                 dirty: workspace.dirty && workspace.count > 0, selected: selected, compact: compact,
                 dimmed: workspace.count == 0 && known && !loading,
                 hover: { inside in store.setPathHint(inside ? Workspace.pathHintText(path: workspace.displayPath, title: workspace.title) : nil) },
-                select: { store.select(workspace.id) }, close: { store.close(workspace.id) })
+                select: { store.select(workspace.id) }, close: OpenTab.document(workspace).isHome ? nil : { store.close(workspace.id) })
             .onDrop(of: [.utf8PlainText], delegate: PageDropDelegate(workspace: workspace))
             .contextMenu {
                 if workspace.displayPath != nil {
@@ -187,16 +187,18 @@ private struct TabChip: View {
     let dimmed: Bool
     var hover: (Bool) -> Void = { _ in }
     let select: () -> Void
-    let close: () -> Void
+    let close: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 6) {
             AppIcon(icon).foregroundStyle(.secondary)
             Text(title + (dirty ? " •" : "")).lineLimit(1).truncationMode(.middle).frame(maxWidth: compact ? 130 : 200, alignment: .leading)
                 .foregroundStyle(dimmed ? .secondary : .primary)
-            Button(action: close) { AppIcon("xmark").font(.caption2) }
-                .buttonStyle(.plain)
-                .help("关闭此标签页")
+            if let close {
+                Button(action: close) { AppIcon("xmark").font(.caption2) }
+                    .buttonStyle(.plain)
+                    .help("关闭此标签页")
+            }
         }
         .font(.callout)
         .padding(.horizontal, 10)

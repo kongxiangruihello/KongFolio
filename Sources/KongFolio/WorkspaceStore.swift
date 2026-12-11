@@ -669,11 +669,16 @@ import UniformTypeIdentifiers
 }
 
 extension OpenTab {
+    var isHome: Bool {
+        guard case .document(let workspace) = self else { return false }
+        return workspace.count == 0 && workspace.sourceURL == nil && workspace.projectURL == nil
+    }
+
     /// The name the tab shows.
     var switcherTitle: String {
         switch self {
         case .document(let workspace):
-            return workspace.count == 0 && workspace.sourceURL == nil && workspace.projectURL == nil ? "首页" : workspace.displayName
+            return isHome ? "首页" : workspace.displayName
         case .note(let note): return note.title
         }
     }

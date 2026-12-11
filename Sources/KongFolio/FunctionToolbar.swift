@@ -35,48 +35,35 @@ struct FunctionToolbar: View {
 
     private var homeToolbar: some View {
         GeometryReader { geometry in
-            let compact = HomeWorkspaceLayout.isCompact(width: geometry.size.width)
-            HStack(spacing: 6) {
-                Button { store.newNote() } label: {
-                    HomeToolbarLabel("新建笔记", symbol: "square.and.pencil")
+            let count = HomeWorkspaceLayout.visibleActionCount(width: geometry.size.width)
+            HStack(spacing: 0) {
+                if count >= 1 {
+                    Button { store.newNote() } label: {
+                        HomeToolbarLabel("新建笔记", symbol: "square.and.pencil")
+                    }
+                    .help("新建 Markdown 笔记")
+                    .frame(maxWidth: .infinity)
                 }
-                .help("新建 Markdown 笔记")
-
-                if !compact {
+                if count >= 2 {
                     Button { store.showPDFCreation = true } label: {
                         HomeToolbarLabel("新建 PDF", symbol: "doc.badge.plus")
                     }
+                    .frame(maxWidth: .infinity)
+                }
+                if count >= 3 {
                     Menu {
-                        homeOtherFormats
+                        recentFileItems
                     } label: {
-                        HomeToolbarLabel("其他格式", symbol: "doc.on.doc", showsChevron: true)
+                        HomeToolbarLabel("最近文件", symbol: "clock.arrow.circlepath", showsChevron: true)
                     }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(maxWidth: .infinity)
                 }
-
-                Spacer(minLength: 8)
-
                 Menu {
-                    if !homeRecentFiles.isEmpty {
-                        ForEach(homeRecentFiles, id: \.self) { path in
-                            Button(URL(fileURLWithPath: path).lastPathComponent) {
-                                store.openEach([URL(fileURLWithPath: path)])
-                            }.help(path)
-                        }
-                    } else {
-                        Text("暂无最近文件")
-                    }
-                } label: {
-                    HomeToolbarLabel("最近文件", symbol: "clock.arrow.circlepath", showsChevron: true)
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .fixedSize(horizontal: true, vertical: false)
-
-                Menu {
-                    if compact {
-                        Button("新建 PDF") { store.showPDFCreation = true }
-                        homeOtherFormats
+                    if count < 1 { Button("新建笔记") { store.newNote() } }
+                    if count < 2 { Button("新建 PDF") { store.showPDFCreation = true } }
+                    if count < 3 {
+                        Menu("最近文件") { recentFileItems }
                         Divider()
                     }
                     Button("后台任务…") { store.showBackgroundJobs = true }
@@ -86,12 +73,11 @@ struct FunctionToolbar: View {
                     HomeToolbarLabel("更多", symbol: "ellipsis", showsTitle: false)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity)
                 .help("更多")
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, HomeWorkspaceLayout.horizontalInset(compact: compact))
-            .frame(maxWidth: HomeWorkspaceLayout.maximumWidth)
+            .padding(.horizontal, HomeWorkspaceLayout.toolbarInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(height: 44)
@@ -102,10 +88,16 @@ struct FunctionToolbar: View {
         }
     }
 
-    @ViewBuilder private var homeOtherFormats: some View {
-        Button("新建 Markdown") { store.newNote(format: .markdown) }
-        Button("新建纯文本") { store.newNote(format: .plain) }
-        Button("新建 HTML") { store.newNote(format: .html) }
+    @ViewBuilder private var recentFileItems: some View {
+        if homeRecentFiles.isEmpty {
+            Text("暂无最近文件")
+        } else {
+            ForEach(homeRecentFiles, id: \.self) { path in
+                Button(URL(fileURLWithPath: path).lastPathComponent) {
+                    store.openEach([URL(fileURLWithPath: path)])
+                }.help(path)
+            }
+        }
     }
 
     private var documentToolbar: some View {
@@ -488,8 +480,8 @@ private struct HomeToolbarLabel: View {
         }
         .foregroundStyle(.primary)
         .padding(.horizontal, 9)
-        .frame(height: 30)
-        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity, minHeight: 30)
+        .lineLimit(1)
         .background(hovered ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
         .onHover { hovered = $0 }

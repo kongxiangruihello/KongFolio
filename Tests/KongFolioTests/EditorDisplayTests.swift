@@ -114,9 +114,18 @@ final class EditorDisplayTests: XCTestCase {
     @MainActor func testWelcomeTabTitleChangesWhenAFileIsAssigned() {
         let workspace = WorkspaceStore().addWorkspace()
         let tab = OpenTab.document(workspace)
+        XCTAssertTrue(tab.isHome)
         XCTAssertEqual(tab.switcherTitle,"首页")
         workspace.sourceURL = URL(fileURLWithPath:"/tmp/万国公报.pdf")
+        XCTAssertFalse(tab.isHome)
         XCTAssertEqual(tab.switcherTitle,"万国公报.pdf")
+        XCTAssertFalse(OpenTab.note(MarkdownNote(format: .markdown)).isHome)
+    }
+
+    func testHomeToolbarReservesMoreAndRestoresActions() {
+        for (width, expected) in [(0,0), (255,0), (256,1), (375,1), (376,2), (495,2), (496,3), (1600,3)] {
+            XCTAssertEqual(HomeWorkspaceLayout.visibleActionCount(width: CGFloat(width)), expected)
+        }
     }
 
     func testToolbarLeavesRoomForAlwaysVisiblePanelSelector() {
