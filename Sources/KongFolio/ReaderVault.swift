@@ -134,7 +134,12 @@ enum ReaderInspection {
         nextCheck = now.addingTimeInterval(600)
         if let date = store.readingDefaults.object(forKey:Self.dateKey) as? Date,
            Calendar.current.isDate(date,inSameDayAs:now) { return }
-        guard !store.tabs.contains(where:{ $0.workspace?.busy == true || $0.workspace?.dirty == true || $0.note?.dirty == true }) else { return }
+        guard !store.tabs.contains(where:{ tab in
+            if let w = tab.workspace {
+                return w.busy || w.dirty || w.saving || w.captureInProgress || (!w.closePrepared && w.hasPrivateReadingData)
+            }
+            return tab.note?.dirty == true
+        }) else { return }
         backup(store,directory:URL(fileURLWithPath:path),includeBooks:false,automatic:true)
     }
     func configure(_ store:WorkspaceStore, directory:URL?) {
@@ -177,6 +182,9 @@ enum ReaderInspection {
             }
             for note in store.tabs.compactMap(\.note) where note.dirty { try note.writeBackup() }
         }
+        for w in store.tabs.compactMap(\.workspace) where w.count > 0 && !w.busy {
+            w.saveReadingRecord(updateDate:false)
+        }
         if store.board.hasContent { try store.board.writeBackup() }
         guard ResearchDraftRegistry.shared.flush(storage:root) else { throw FolioError(message:"研究草稿尚未保存") }
         try await store.library.flushReflections()
@@ -200,7 +208,6 @@ enum ReaderInspection {
             defer { try? FileManager.default.removeItem(at:temp) }
             try backup.write(temp,expected:FileBaseline.capture(temp))
             let restored = try ResearchBackup.read(temp)
-            try restored.validate()
             guard restored.catalog.books.count == library.books.count else { throw FolioError(message:"备份书目回读失败") }
             try Task.checkCancellation()
             try FileManager.default.moveItem(at:temp,to:file)

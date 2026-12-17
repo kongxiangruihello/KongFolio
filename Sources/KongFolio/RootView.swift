@@ -21,6 +21,7 @@ struct RootView: View {
     var body: some View {
         VStack(spacing: 0) {
             TabBar(store: store)
+            ReaderBackupWarning(store:store, vault:store.vault)
             Divider()
             if Self.showsFunctionToolbar(for:store.activeTab) {
                 FunctionToolbar(store: store, leftNavigationVisible: leftNavigationWorkspaceID == store.activeWorkspace?.id && leftNavigationWorkspaceID != nil)

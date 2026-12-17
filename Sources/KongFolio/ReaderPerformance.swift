@@ -27,7 +27,7 @@ struct ReaderCloseSample: Codable {
     }
     static func budget(user: Int, physical: UInt64, pressure: Bool) -> Int {
         let cap = max(128, Int(physical / 1_048_576) / 6)
-        let normal = min(max(128,user),cap)
+        let normal = min(max(64,user),cap)
         return pressure ? max(64,normal / 2) : normal
     }
 }

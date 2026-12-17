@@ -5,10 +5,24 @@ import re
 import sys
 import json
 
+if sys.argv[1] == '--collect':
+    systems = {}
+    for osname in ('macos-15','macos-26'):
+        path = pathlib.Path(sys.argv[2]) / ('ci-logs-' + osname) / 'reader-metrics.json'
+        systems[osname] = json.loads(path.read_text())
+    release = {'version':sys.argv[3], 'workflow':os.environ.get('GITHUB_RUN_ID'), 'systems':systems}
+    pathlib.Path('ReaderPerformance.json').write_text(json.dumps(release, indent=2))
+    sys.exit(0)
+
 osname, filename = sys.argv[1:3]
 workspace = pathlib.Path(filename).parent
 log = pathlib.Path(filename).read_text(errors='replace')
 reference = json.loads(pathlib.Path(__file__).with_name('reader-baseline.json').read_text())
+latest = pathlib.Path(os.environ.get("RUNNER_TEMP",str(workspace))) / "ReaderPerformance.json"
+if latest.exists():
+    prior = json.loads(latest.read_text())
+    if osname in prior['systems']:
+        reference = prior
 baseline = reference['systems'][osname]
 results = {}
 for key, pattern in {

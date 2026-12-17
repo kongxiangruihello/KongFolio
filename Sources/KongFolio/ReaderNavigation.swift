@@ -23,6 +23,7 @@ struct ReadingTrail {
 extension Workspace {
     func rememberJump() {
         guard count > 0, !busy, !showsPageThumbnails else { return }
+        captureReadingPosition(scheduleSave:false)
         trail.push(ViewPosition(selection:selection, x:readingPoint.map{Double($0.x)}, y:readingPoint.map{Double($0.y)}, scale:readingScale))
     }
     func followTrail(backward: Bool) {

@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
@@ -29,21 +29,30 @@ jobs:
           set -o pipefail
           mkdir -p ci-logs
           swift build 2>&1 | tee ci-logs/build.log
+      - name: Read last published metrics if available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ci-logs
+          if ! gh release download --repo "$GITHUB_REPOSITORY" --pattern ReaderPerformance.json --dir "$RUNNER_TEMP"; then
+            echo "Using the verified repository baseline from 0.63.0."
+          fi
       - name: XCTest
-        if: success() || failure()
-        timeout-minutes: 12
+        timeout-minutes: 25
         env:
           # Unbuffered output shows which test was running if one ever hangs.
           NSUnbufferedIO: "YES"
         run: |
           set -o pipefail
           mkdir -p ci-logs
-          KF_RECORDS=100000 KF_CLOSE_ROUNDS=100 swift test 2>&1 | tee ci-logs/xctest.log
-          grep -E '^KF(487|Memory|Scale)' ci-logs/xctest.log | tee ci-logs/reader-performance.log
+          export KF_SCAN_DIR="$RUNNER_TEMP/kf-scans"
+          python3 scripts/reader-scans.py "$KF_SCAN_DIR"
+          KF_RECORDS=100000 KF_CLOSE_ROUNDS=500 swift test 2>&1 | tee ci-logs/xctest.log
+          grep -E '^KF(487|Memory|Scale|Volume)' ci-logs/xctest.log | tee ci-logs/reader-performance.log
+          python3 scripts/reader-regression.py "${{ matrix.os }}" ci-logs/xctest.log
       - name: Portable test script
-        if: success() || failure()
         # Compiling the standalone test runner can take over ten minutes on a slow host.
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           NSUnbufferedIO: "YES"
         run: |
@@ -51,12 +60,10 @@ jobs:
           mkdir -p ci-logs
           ./scripts/test.sh 2>&1 | tee ci-logs/smoke.log
       - name: Release build
-        if: success() || failure()
         run: |
           set -o pipefail
           swift build -c release 2>&1 | tee ci-logs/release.log
       - name: Icon preview
-        if: success() || failure()
         run: |
           swift scripts/Icon.swift "$RUNNER_TEMP/iconset"
           if [ "${{ matrix.os }}" = "macos-15" ]; then base64 -i "$RUNNER_TEMP/iconset/icon_128x128@2x.png" | tr -d '\n' | fold -w 3800 | nl -nln | while read -r n chunk || [ -n "$chunk" ]; do echo "::notice title=icon part $n::$chunk"; done; fi
@@ -74,20 +81,21 @@ jobs:
         if: always()
         run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
 
-  release-v0630:
+  release-v0640:
     needs: macos
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 25
     permissions:
       contents: write
+      actions: read
     concurrency:
-      group: release-v0.63.0
+      group: release-v0.64.0
       cancel-in-progress: false
     env:
-      TAG: v0.63.0
-      VERSION: 0.63.0
-      BUILD_NUMBER: 154
+      TAG: v0.64.0
+      VERSION: 0.64.0
+      BUILD_NUMBER: 155
     steps:
       - uses: actions/checkout@v4
       - name: Check release version and tag
@@ -101,6 +109,11 @@ jobs:
             exit 0
           fi
           echo "package=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.package == 'true'
+        with:
+          pattern: ci-logs-macos-*
+          path: ${{ runner.temp }}/verified-metrics
       - name: Build and verify DMG and ZIP
         if: steps.version.outputs.package == 'true'
         run: |
@@ -113,6 +126,7 @@ jobs:
           ./scripts/dmg.sh "$RUNNER_TEMP/release/$dmg"
           mv "../$zip" "$RUNNER_TEMP/release/"
           cd "$RUNNER_TEMP/release"
+          python3 "$GITHUB_WORKSPACE/scripts/reader-regression.py" --collect "$RUNNER_TEMP/verified-metrics" "$VERSION"
           hdiutil verify "$dmg"
           unzip -tq "$zip"
           extracted="$(mktemp -d)"
@@ -130,6 +144,6 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/release"
-          gh release create "$TAG" "KongFolio-$VERSION-arm64.dmg" "KongFolio-$VERSION-macOS.zip" SHA256SUMS \
+          gh release create "$TAG" "KongFolio-$VERSION-arm64.dmg" "KongFolio-$VERSION-macOS.zip" SHA256SUMS ReaderPerformance.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KongFolio $VERSION" \
             --notes-file "$GITHUB_WORKSPACE/RELEASE-$VERSION.md"

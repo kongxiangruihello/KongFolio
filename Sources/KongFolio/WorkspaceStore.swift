@@ -244,7 +244,7 @@ import UniformTypeIdentifiers
             startupEntries = entries; startupSuspects = startup.interrupted; pendingStartupSelected = session.selected
             addWorkspace(); showStartupReview = true; return
         }
-        if startupSafetyEnabled && needsStartupReview && entries.isEmpty {
+        if startupSafetyEnabled && needsStartupReview && entries.isEmpty && !AppEnvironment.isTestRun {
             showRecoveryCenter = true
         }
         let policy = ReadingLaunchPolicy(rawValue:readingDefaults.string(forKey:ReadingLaunchPolicy.key) ?? "") ?? .all

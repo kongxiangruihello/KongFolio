@@ -49,7 +49,7 @@ extension ResearchBackup {
             }
             let ids = Set(journal.records.map(\.id)); journal.lastNotes = journal.lastNotes.filter{ids.contains($0.value)}
             if !journal.essays.contains(where:{$0.id == journal.currentEssay}) { journal.currentEssay = nil }
-            let images = Set((journal.records+journal.essays.flatMap{$0.blocks.compactMap(\.record)}).compactMap(\.imageAsset))
+            let images = journal.assetNames053
             value.companions.removeAll{$0.path.hasPrefix("ReadingJournal/")}
             let bytes = try JSONEncoder().encode(journal)
             value.companions.append(Asset(path:"ReadingJournal/catalog.json",bytes:bytes,digest:OCRPageCache.digest(bytes)))

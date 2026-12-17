@@ -137,7 +137,7 @@ struct ReadingSidebar: View {
                     ForEach(workspace.searchResults) { hit in
                         Button { workspace.goToSearch(hit) } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(hit.label.map { "第 \(hit.page + 1) 页 · 印刷页码 \($0)" } ?? "第 \(hit.page + 1) 页").font(.caption.bold()).foregroundStyle(Brand.accent)
+                                Text(pageText(hit.page)).font(.caption.bold()).foregroundStyle(Brand.accent)
                                 Text(SearchResultHighlight.text(hit.snippet,query:hit.query ?? workspace.search)).font(.caption).lineLimit(5)
                             }
                             .padding(10)

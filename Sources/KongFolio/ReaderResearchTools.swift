@@ -63,7 +63,7 @@ struct ReaderUnifiedSearch: View {
                 }.padding(.vertical,4)
             }
         }.task(id:query + "|\(journal.revisionID)|\(vault.running)") {
-            let q = query, state = journal.state, marks = research.state.annotations
+            let q = query.trimmingCharacters(in:.whitespacesAndNewlines), state = journal.state, marks = research.state.annotations
             do {
                 try await Task.sleep(nanoseconds:180_000_000)
                 let job = Task.detached(priority:.userInitiated) { try ReaderSearchEntry.find(q,journal:state,annotations:marks) }

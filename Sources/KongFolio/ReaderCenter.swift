@@ -115,7 +115,7 @@ struct ReaderCenter: View {
                 Button("备份到…") { if let url = choose("备份到此处") { vault.backup(store,directory:url,includeBooks:includeBooks) } }
                 Button("检查资料完整性") { vault.inspect(store) }
                 Button("恢复中心…") { transition { store.showRecoveryCenter = true } }
-                Button("导入备份…") { transition { store.showResearch = true } }.help("在阅读与史料研究中选择备份预览和恢复")
+                Button("阅读组与备份…") { transition { store.showResearch = true } }.help("在阅读与史料研究中选择备份预览和恢复")
             }.disabled(vault.running)
             Divider()
             Text("每日自动备份").font(.headline)
@@ -158,5 +158,23 @@ struct ReaderCenter: View {
     private func transition(_ action:@escaping @MainActor ()->Void) {
         dismiss()
         DispatchQueue.main.asyncAfter(deadline:.now()+0.3) { action() }
+    }
+}
+
+struct ReaderBackupWarning: View {
+    @ObservedObject var store:WorkspaceStore
+    @ObservedObject var vault:ReaderVault
+    @State private var acknowledged = ""
+    var body: some View {
+        if let message = store.readingDefaults.string(forKey:ReaderVault.errorKey), !message.isEmpty, acknowledged != message {
+            HStack {
+                Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text("自动备份未完成").bold()
+                Text(message).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button("查看详情") { store.showReaderCenter = true }
+                Button("知道了") { acknowledged = message }
+            }.padding(.horizontal,12).padding(.vertical,5)
+        }
     }
 }

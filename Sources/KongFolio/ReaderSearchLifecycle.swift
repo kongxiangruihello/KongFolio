@@ -105,7 +105,4 @@ extension Workspace {
         HomeReadingSearch(scope:.pdf,query:query,path:path,pdfMatch:match).save(readingDefaults)
     }
 
-    /// Copies the selected text (or the page being read, when nothing is selected) in reading order. On a vertical page
-    /// that was recognised here that means a line per column, right to left; PDFKit's own copy would read the columns
-    /// left to right. Other selections are copied as PDFKit gives them.
 }

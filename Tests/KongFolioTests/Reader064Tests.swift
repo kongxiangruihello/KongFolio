@@ -16,6 +16,7 @@ final class Reader064Tests: XCTestCase {
     }
     @MainActor func testReaderBudgetHonorsUserAndPressure() {
         let ram: UInt64 = 6 * 1024 * 1024 * 1024
+        XCTAssertEqual(ReaderPerformance.budget(user:64,physical:ram,pressure:false),64)
         XCTAssertEqual(ReaderPerformance.budget(user:2048,physical:ram,pressure:false),1024)
         XCTAssertEqual(ReaderPerformance.budget(user:640,physical:ram,pressure:true),320)
     }

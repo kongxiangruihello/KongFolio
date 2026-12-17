@@ -66,7 +66,7 @@ enum ReadingDocumentStore {
         let target = location(new, storage: storage), previous = location(old, storage: storage)
         guard target != previous, !FileManager.default.fileExists(atPath: target.path),
               let bytes = try? Data(contentsOf: previous), let value = try? JSONDecoder().decode(Record.self, from: bytes),
-              value.digest == OCRPageCache.digest(try Data(contentsOf: new)) else { return }
+              value.digest == OCRPageCache.digest(try Data(contentsOf: new, options:.mappedIfSafe)) else { return }
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let key = value.ocrKey {
             _ = try payload(previous,key:key)
