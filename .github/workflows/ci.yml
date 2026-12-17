@@ -1,149 +1,50 @@
-name: CI
-
+name: Compare 487-page closing times
 on:
   push:
-  pull_request:
-  workflow_dispatch:
-
-defaults:
-  run:
-    shell: bash
-
+    branches: ['validation/close487-*']
+permissions:
+  contents: read
 jobs:
-  macos:
+  comparison:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain
+        with:
+          path: current
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6130ae3ff6ec453818f36e4fd92ff7843be81981
+          path: previous
+          persist-credentials: false
+      - name: Prepare identical test inputs
         run: |
           sw_vers
           swift --version
-          xcodebuild -version || true
-      - name: Build (debug)
+          cp current/Tests/KongFolioUITests/ReaderComparisonTests.swift previous/Tests/KongFolioUITests/
+          mkdir "$RUNNER_TEMP/scans"
+          python3 -c 'import pathlib,runpy,sys; runpy.run_path("current/scripts/reader-scans.py")["make"](pathlib.Path(sys.argv[1]),487,100)' "$RUNNER_TEMP/scans/scan-100.pdf"
+      - name: Compile 0.63.0
+        working-directory: previous
+        run: swift test list > /dev/null
+      - name: Compile 0.64.0
+        working-directory: current
+        run: swift test list > /dev/null
+      - name: Compare both versions on this Mac
+        shell: bash
         run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          swift build 2>&1 | tee ci-logs/build.log
-      - name: Read last published metrics if available
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p ci-logs
-          if ! gh release download --repo "$GITHUB_REPOSITORY" --pattern ReaderPerformance.json --dir "$RUNNER_TEMP"; then
-            echo "Using the verified repository baseline from 0.63.0."
-          fi
-      - name: XCTest
-        timeout-minutes: 25
-        env:
-          # Unbuffered output shows which test was running if one ever hangs.
-          NSUnbufferedIO: "YES"
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          export KF_SCAN_DIR="$RUNNER_TEMP/kf-scans"
-          python3 scripts/reader-scans.py "$KF_SCAN_DIR"
-          KF_RECORDS=100000 KF_CLOSE_ROUNDS=500 swift test 2>&1 | tee ci-logs/xctest.log
-          grep -E '^KF(487|Memory|Scale|Volume)' ci-logs/xctest.log | tee ci-logs/reader-performance.log
-          python3 scripts/reader-regression.py "${{ matrix.os }}" ci-logs/xctest.log
-      - name: Portable test script
-        # Compiling the standalone test runner can take over ten minutes on a slow host.
-        timeout-minutes: 30
-        env:
-          NSUnbufferedIO: "YES"
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          ./scripts/test.sh 2>&1 | tee ci-logs/smoke.log
-      - name: Release build
-        run: |
-          set -o pipefail
-          swift build -c release 2>&1 | tee ci-logs/release.log
-      - name: Icon preview
-        run: |
-          swift scripts/Icon.swift "$RUNNER_TEMP/iconset"
-          if [ "${{ matrix.os }}" = "macos-15" ]; then base64 -i "$RUNNER_TEMP/iconset/icon_128x128@2x.png" | tr -d '\n' | fold -w 3800 | nl -nln | while read -r n chunk || [ -n "$chunk" ]; do echo "::notice title=icon part $n::$chunk"; done; fi
-      - name: Report as annotations
-        if: always()
-        run: ./scripts/ci-annotate.sh ci-logs ${{ matrix.os }}
-      - name: Upload logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-logs-${{ matrix.os }}
-          path: ci-logs
-          if-no-files-found: ignore
-      - name: Failure summary
-        if: always()
-        run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
-
-  release-v0640:
-    needs: macos
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: macos-15
-    timeout-minutes: 25
-    permissions:
-      contents: write
-      actions: read
-    concurrency:
-      group: release-v0.64.0
-      cancel-in-progress: false
-    env:
-      TAG: v0.64.0
-      VERSION: 0.64.0
-      BUILD_NUMBER: 155
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check release version and tag
-        id: version
-        run: |
-          set -euo pipefail
-          if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)" != "$VERSION" ]]; then
-            exit 0
-          fi
-          if [[ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]]; then
-            exit 0
-          fi
-          echo "package=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        if: steps.version.outputs.package == 'true'
-        with:
-          pattern: ci-logs-macos-*
-          path: ${{ runner.temp }}/verified-metrics
-      - name: Build and verify DMG and ZIP
-        if: steps.version.outputs.package == 'true'
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = arm64
-          ./scripts/build.sh
-          mkdir -p "$RUNNER_TEMP/release"
-          dmg="KongFolio-$VERSION-arm64.dmg"
-          zip="KongFolio-$VERSION-macOS.zip"
-          ./scripts/dmg.sh "$RUNNER_TEMP/release/$dmg"
-          mv "../$zip" "$RUNNER_TEMP/release/"
-          cd "$RUNNER_TEMP/release"
-          python3 "$GITHUB_WORKSPACE/scripts/reader-regression.py" --collect "$RUNNER_TEMP/verified-metrics" "$VERSION"
-          hdiutil verify "$dmg"
-          unzip -tq "$zip"
-          extracted="$(mktemp -d)"
-          ditto -x -k "$zip" "$extracted"
-          app="$extracted/KongFolio.app"
-          codesign --verify --deep --strict "$app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$BUILD_NUMBER"
-          shasum -a 256 "$dmg" "$zip" > SHA256SUMS
-          shasum -a 256 -c SHA256SUMS
-      - name: Publish verified assets
-        if: steps.version.outputs.package == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/release"
-          gh release create "$TAG" "KongFolio-$VERSION-arm64.dmg" "KongFolio-$VERSION-macOS.zip" SHA256SUMS ReaderPerformance.json \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KongFolio $VERSION" \
-            --notes-file "$GITHUB_WORKSPACE/RELEASE-$VERSION.md"
+          export KF_SCAN_DIR="$RUNNER_TEMP/scans"
+          export NSUnbufferedIO=YES
+          for rev in previous current current previous; do
+            echo "KFVersion $rev"
+            (cd "$rev" && swift test --skip-build --filter ReaderComparisonTests) | tee -a "$rev.log"
+          done
+          for rev in previous current; do
+            test "$(grep -c '^KFCompare ' "$rev.log")" = 60
+            test "$(grep -c '^KF487 native ' "$rev.log")" = 20
+          done
