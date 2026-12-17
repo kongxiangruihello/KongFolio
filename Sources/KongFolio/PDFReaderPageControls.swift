@@ -17,7 +17,7 @@ struct PDFReaderPageControls: View {
                 .focused($editingPage)
                 .accessibilityLabel("跳转到 PDF 页码")
                 .help(workspace.printedPageLabel(workspace.selection)
-                    .map { "印刷页码 \($0) · 输入 PDF 页码后按回车" } ?? "输入 PDF 页码后按回车")
+                    .map { ($0 == "无印刷页码" ? $0 : "印刷页码 \($0)") + " · 输入 PDF 页码后按回车" } ?? "输入 PDF 页码后按回车")
                 .onSubmit {
                     if let number = Int(pageNumber.trimmingCharacters(in: .whitespaces)), number > 0, number <= workspace.count {
                         workspace.selectPage(number - 1)

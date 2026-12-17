@@ -126,6 +126,7 @@ import UniformTypeIdentifiers
             resetPDFSearch()
         }
     }
+    var pendingOpenLayout: (id:UUID,start:Double)?
     var closeClock: Double?
     var closeSample = ReaderCloseSample(pages:0,sizeMB:0)
     var pageRenderer: ReaderPageRenderer?
@@ -805,6 +806,7 @@ import UniformTypeIdentifiers
 
     /// Empties the workspace. With `keepingSource` the file it came from stays known, so the tab can load it again.
     func clearDocument(keepingSource: Bool) {
+        pendingOpenLayout = nil
         if keepingSource {
             if searchResume == nil, !search.isEmpty {
                 let hit = searchCursor.flatMap { searchResults.indices.contains($0) ? searchResults[$0] : nil }
@@ -1053,7 +1055,7 @@ import UniformTypeIdentifiers
                             bibliography = saved.reading?.bibliography ?? bibliography
                             ocrOriginals = saved.ocrOriginals ?? [:]; ocrRegions = saved.ocrRegions ?? [:];readingPageIDs053=saved.readingPageIDs053 ?? [:]
                             if let signatures = saved.signatureEdits { restoreSignatureEdits(signatures) }
-                            if let word = saved.wordDraft { restoreWordDraft(word, sourceDigest: OCRPageCache.digest(data[0])) }
+                            if let word = saved.wordDraft { restoreWordDraft(word, sourceDigest: fileBaseline?.digest ?? OCRPageCache.digest(data[0])) }
                             if let tables = saved.tableDrafts { tableDrafts = tables }
                         }
                     } catch { recoveryStatus = error.localizedDescription }

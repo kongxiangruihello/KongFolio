@@ -62,6 +62,16 @@ if sorted(int(n) for n, _ in edits) != list(range(1,21)):
 times = sorted(int(ms) for _,ms in edits)
 results['bookmark_edit_median'] = statistics.median(times)
 results['bookmark_edit_p95'] = times[18]
+for kind in ('text','image'):
+    for mode in ('previous','first','repeat'):
+        samples = re.findall(r'^KFOpen427 kind=' + kind + r' mode=' + mode +
+            r' trial=(\d+) verify_ms=(\d+) ready_ms=(\d+) layout_ms=(\d+)', log, re.M)
+        if sorted(int(row[0]) for row in samples) != [1,2,3]:
+            sys.exit('Missing or duplicate 427-page sample ' + kind + ' ' + mode)
+        for index, metric in enumerate(('verify','ready','layout'),start=1):
+            if mode == 'previous' and index != 1:
+                continue
+            results[f'open427_{kind}_{mode}_{metric}'] = statistics.median(int(row[index]) for row in samples)
 lines = ['### Reader performance · ' + osname, '', '| Metric | Reference ' + reference['version'] + ' | Current |', '|---|---:|---:|']
 failures = []
 for key, value in results.items():

@@ -5,13 +5,26 @@ extension ResearchController {
     func savePageRows(_ rows: [PrintedPageRow], workspace: Workspace, research: ResearchStore) {
         perform {
             guard let path = workspace.displayPath else { throw FolioError(message:"请先保存原书") }
+            let key = research.pageMappingKey(path)
+            let previous = research.state.labels[key]
             let values = rows.map(\.segment); try PrintedPageSegment.validate(values,count:workspace.count)
             let version = workspace.revision
             let archive = try await workspace.snapshotForBackgroundSave(), digest = workspace.fileBaseline?.digest ?? OCRPageCache.digest(archive.pdf)
-            let binding = try await self.background { try ResearchSourceBinding.make(archive.pdf,digest:digest) }
-            guard workspace.revision == version, workspace.displayPath == path else { throw FolioError(message:"准备期间原书已变化，请核对后重新保存页码") }
-            try research.update { value in value.labels[path] = values; if value.identities == nil { value.identities = [:] }; value.identities?[path] = digest; if value.bindings == nil { value.bindings = [:] }; value.bindings?[path] = binding }
-            research.setWarning(path:path,message:nil)
+            let baseline = workspace.fileBaseline
+            let source = workspace.historySource
+            let saved = research.binding(path:path)
+            let reuse = workspace.canSaveCompanionOnly && saved?.digest == digest &&
+                saved?.pages.count == workspace.count && research.warning(path:path) == nil
+            let binding = try await self.background {
+                if let baseline, let source { try baseline.verify(source) }
+                if reuse, let saved { return saved }
+                return try ResearchSourceBinding.make(archive.pdf,digest:digest)
+            }
+            guard research.pageMappingKey(path) == key, research.state.labels[key] == previous,
+                  workspace.revision == version, workspace.displayPath == path else { throw FolioError(message:"准备期间原书已变化，请核对后重新保存页码") }
+            try research.update { value in value.labels[key] = values; if value.identities == nil { value.identities = [:] }; value.identities?[key] = digest; if value.bindings == nil { value.bindings = [:] }; value.bindings?[key] = binding }
+            research.setWarning(path:key,message:nil)
+            if key != path { research.setWarning(path:path,message:nil) }
             return "页码对应与来源版本已保存"
         }
     }

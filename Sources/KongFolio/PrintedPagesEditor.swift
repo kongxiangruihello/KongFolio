@@ -5,7 +5,6 @@ struct PrintedPagesEditor: View {
     @ObservedObject var research: ResearchStore
     @ObservedObject var controller: ResearchController
     @State private var rows: [PrintedPageRow] = []
-    @State private var jump = ""
     private var path: String { workspace.displayPath ?? "" }
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
@@ -26,10 +25,9 @@ struct PrintedPagesEditor: View {
             HStack {
                 Button("添加一段") { let start = (rows.map(\.end).max() ?? 0)+1; rows.append(PrintedPageRow(PrintedPageSegment(start:start-1,end:max(start-1,workspace.count-1)))) }
                 Button("保存页码对应") { controller.savePageRows(rows,workspace:workspace,research:research) }.disabled(path.isEmpty || controller.busy)
-                TextField("印刷页码，如 iv、卷一-12",text:$jump)
-                Button("跳转") { if let page = research.page(path:path,label:jump,count:workspace.count) { workspace.selectPage(page) } else { controller.message = "未找到页码，或原文件变化后尚未核对关联" } }
+                PrintedPageJump(workspace:workspace,research:research)
             }
         }.onAppear(perform:load).onChange(of:path) { _,_ in load() }
     }
-    private func load() { rows = (research.state.labels[path] ?? [PrintedPageSegment(start:0,end:max(0,workspace.count-1))]).map(PrintedPageRow.init) }
+    private func load() { rows = (research.state.labels[research.pageMappingKey(path)] ?? [PrintedPageSegment(start:0,end:max(0,workspace.count-1))]).map(PrintedPageRow.init) }
 }

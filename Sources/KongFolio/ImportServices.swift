@@ -10,6 +10,7 @@ struct PreparedReading {
     var companion: ProjectArchive?
     var signatures: [Int: SignatureEditArchive]
     var warning: String?
+    var opening: ReaderOpenSample?
     static func read(_ source: URL, bytes: Data, storage: URL, verified: FileBaseline? = nil) throws -> Self {
         let baseline = try verified ?? FileBaseline.capture(source, data: bytes)
         var companion: ProjectArchive?, warning: String?
@@ -23,11 +24,8 @@ enum ImportServices {
     /// A PDF is used byte for byte. Loading it and calling `dataRepresentation()` rewrote the whole file
     /// (seconds for a book of several hundred pages) only to produce the same pages again.
     static func checkedPDF(_ url: URL) throws -> (Data, FileBaseline) {
-        let checked = try PDFImportProbe053.inspect(url)
-        let data = try Data(contentsOf:url,options:.mappedIfSafe)
-        let baseline = try FileBaseline.capture(url,data:data)
-        guard baseline.digest == checked.digest else { throw FolioError(message:"PDF 在检查期间发生变化，请重新打开") }
-        return (data,baseline)
+        let checked = try PDFCheckCache.shared.read(url)
+        return (checked.bytes,checked.baseline)
     }
     static func documentData(_ url: URL) throws -> Data {
         if url.pathExtension.lowercased() == "pdf" {
@@ -61,6 +59,8 @@ extension Workspace {
         isImporting = false;busy = false;progress = 0;taskLabel = "";status = "已取消读取，可关闭或重试"
     }
     func startImport(_ urls:[URL],insert:Bool) {
+        let openStart = ReaderCloseSample.now()
+        pendingOpenLayout = nil
         store?.recordActivity("准备打开文件")
         let generation = UUID();importGeneration = generation
         let protection = store?.startupSafetyEnabled == true ? StartupProtection(storage:storage) : nil
@@ -81,11 +81,16 @@ extension Workspace {
             try await ImportLimiter.shared.acquire();defer { Task { await ImportLimiter.shared.release() } }
             await MainActor.run { [weak self] in guard let self,self.importGeneration == generation else { return };self.taskLabel = "正在解析文件…";self.store?.recordActivity("正在解析 PDF 或文档") }
             if !insert, urls.count == 1, urls[0].pathExtension.lowercased() == "pdf" {
-                let (bytes,baseline) = try ImportServices.checkedPDF(urls[0])
+                let prepareMS = ReaderCloseSample.ms(openStart)
+                let pdf = try PDFCheckCache.shared.read(urls[0])
                 try Task.checkCancellation()
-                let reading = try PreparedReading.read(urls[0],bytes:bytes,storage:root,verified:baseline)
+                let records = ReaderCloseSample.now()
+                var reading = try PreparedReading.read(urls[0],bytes:pdf.bytes,storage:root,verified:pdf.baseline)
+                reading.opening = ReaderOpenSample(pages:pdf.pages,sizeMB:pdf.bytes.count / 1_048_576,
+                    reused:pdf.reused,prepareMS:prepareMS,fileMS:pdf.fileMS,checkMS:pdf.checkMS,
+                    recordsMS:ReaderCloseSample.ms(records))
                 try Task.checkCancellation()
-                return (.documents([bytes]),reading)
+                return (.documents([pdf.bytes]),reading)
             }
             let payload = try ImportServices.read(urls)
             try Task.checkCancellation();return (payload,nil)
@@ -101,6 +106,12 @@ extension Workspace {
                 let started = ProcessInfo.processInfo.systemUptime
                 load(urls,insert:insert,prepared:payload,reading:reading)
                 let duration = ProcessInfo.processInfo.systemUptime - started
+                if var sample = reading?.opening, count == sample.pages, importGeneration == generation {
+                    sample.loadMS = ReaderCloseSample.ms(started)
+                    sample.readyMS = ReaderCloseSample.ms(openStart)
+                    store?.readerPerformance.recordOpen(sample)
+                    pendingOpenLayout = (sample.id,openStart)
+                }
                 store?.recordActivity("完成界面文档载入",elapsedMilliseconds:Int(duration * 1_000))
                 if !insert {
                     let failure = count == 0 ? error.map{FolioError(message:$0)} : nil

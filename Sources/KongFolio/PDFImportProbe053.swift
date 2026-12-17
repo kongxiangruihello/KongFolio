@@ -42,7 +42,7 @@ enum PDFImportProbe053 {
         while child.isRunning {
             try Task.checkCancellation()
             if Date()>=deadline { child.terminate();throw FolioError(message:"这份 PDF 解析超过时限，已跳过；可以继续阅读其他文件") }
-            Thread.sleep(forTimeInterval:0.025)
+            Thread.sleep(forTimeInterval:0.010)
         }
         if child.terminationStatus == 67 { throw ReadingOpenFailure.encrypted }
         if child.terminationStatus == 65, arguments.count == 2 { throw ReadingOpenFailure.malformed }

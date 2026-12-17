@@ -12,7 +12,12 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         if readingGuide.superview == nil { readingGuide.frame = bounds; readingGuide.autoresizingMask = [.width,.height]; addSubview(readingGuide) }
         readingGuide.isHidden = workspace?.readingRuler.enabled != true; readingGuide.needsDisplay = true
     }
-    override func layout() { super.layout(); readingGuide.needsDisplay = true; refreshSourceHighlight() }
+    override func layout() {
+        super.layout()
+        readingGuide.needsDisplay = true
+        refreshSourceHighlight()
+        workspace?.recordFirstReaderLayout(self)
+    }
     private var sourceHighlight: ReadingSourceOverlay?
     var searchHighlightRects: [CGRect] { searchHighlight?.rects ?? [] }
     private var searchHighlight: ReadingSourceOverlay?

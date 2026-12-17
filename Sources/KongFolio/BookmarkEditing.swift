@@ -57,6 +57,13 @@ enum BookmarkListOrder: String, CaseIterable {
 }
 
 extension Workspace {
+    func bookmarkPrintedPages(_ query: String) -> Set<Int>? {
+        let text = query.trimmingCharacters(in:.whitespacesAndNewlines).precomposedStringWithCompatibilityMapping
+        guard text.first == "@", text.count > 1 else { return nil }
+        guard let path = displayPath, let research = store?.research else { return [] }
+        return Set(research.pages(path:path,label:String(text.dropFirst()),count:count))
+    }
+
     var canEditBookmarks: Bool {
         count > 0 && !busy && !closingInProgress && unloadWorker == nil && !drawingInProgress && placingSignature == nil
     }

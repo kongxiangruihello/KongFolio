@@ -188,7 +188,7 @@ struct ContentView: View {
             if workspace.count > 0 && !workspace.isMakingPDF {
                 Text("\(workspace.selection + 1) / \(workspace.count) 页").lineLimit(1).fixedSize()
                 if width >= 560, let label = workspace.printedPageLabel(workspace.selection) {
-                    Text("印刷页码 \(label)").foregroundStyle(.secondary).lineLimit(1)
+                    Text(label == "无印刷页码" ? label : "印刷页码 \(label)").foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             if width >= 760 { Text(workspace.savePhase.isEmpty ? workspace.recoveryStatus : workspace.savePhase + " \(Int(workspace.saveProgress*100))%").foregroundStyle(.secondary).lineLimit(1) }

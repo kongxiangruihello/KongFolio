@@ -21,7 +21,7 @@ struct SourceRef: Codable, Equatable {
     var invalidPage053:Bool? = nil
 
     var pageDescription: String {
-        "第 \(page + 1) 页" + (pageLabel.map { $0 == String(page + 1) ? "" : "（印刷页码 \($0)）" } ?? "")
+        "第 \(page + 1) 页" + (pageLabel.map { $0 == String(page + 1) ? "" : ($0 == "无印刷页码" ? "（无印刷页码）" : "（印刷页码 \($0)）") } ?? "")
     }
     var position: ViewPosition {
         let top = rects.map(\.maxY).max()

@@ -19,6 +19,15 @@ struct ReaderCloseSample: Codable {
 }
 @MainActor final class ReaderPerformance: ObservableObject {
     @Published private(set) var recent = [ReaderCloseSample]()
+    @Published private(set) var openings = [ReaderOpenSample]()
+    func recordOpen(_ sample: ReaderOpenSample) {
+        openings.insert(sample,at:0)
+        if openings.count > 30 { openings.removeLast() }
+    }
+    func finishLayout(id: UUID, elapsed: Int) {
+        guard let i = openings.firstIndex(where:{ $0.id == id }), openings[i].firstLayoutMS == nil else { return }
+        openings[i].firstLayoutMS = elapsed
+    }
     func record(_ sample: ReaderCloseSample, document: PDFDocument) {
         recent.insert(sample,at:0)
         if recent.count > 30 { recent.removeLast() }
@@ -58,6 +67,7 @@ extension WorkspaceStore {
     func cleanReaderCaches() {
         for w in tabs.compactMap(\.workspace) { w.releaseDisplayCaches() }
         ReadingDocumentStore.evictOCR()
+        PDFCheckCache.shared.clear()
         releaseIdleTabs(now:Date().addingTimeInterval(3600))
         Task { await LibraryCoverLoader.shared.constrain(true); await LibraryCoverLoader.shared.constrain(constrainedMemory) }
     }

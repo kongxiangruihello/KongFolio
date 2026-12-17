@@ -3,6 +3,9 @@ import PDFKit
 import CryptoKit
 import AppKit
 
+// Written by the single hashing worker, read only after concurrentPerform joins.
+private final class ProbeOutput: @unchecked Sendable { var digest = "" }
+
 // PDFKit's first parse and optional source-image rendering run outside the reader.
 struct Result:Codable { var pages:Int;var digest:String }
 struct Region:Codable { var page:Int;var rects:[CGRect];var fingerprint:String? = nil }
@@ -37,15 +40,34 @@ do {
     } else {
         guard args.count==3 else { exit(64) }
         let (data,doc)=try document(args[1])
-        for i in 0..<doc.pageCount {
-            try autoreleasepool {
-                guard let page=doc.page(at:i) else { throw NSError(domain:"PDFProbe",code:1) }
-                let b=page.bounds(for:.mediaBox)
-                guard [b.minX,b.minY,b.width,b.height].allSatisfy({$0.isFinite}),b.width>0,b.height>0,b.width<100000,b.height<100000 else { throw NSError(domain:"PDFProbe",code:2) }
-                _=page.string
+        let count = doc.pageCount
+        // Keep the full per-page parser check in this helper. Never pass a PDFPage
+        // between workers. Bound secondary PDFKit memory on large image files.
+        let workers = count >= 128 && data.count <= 160 * 1_048_576 &&
+            ProcessInfo.processInfo.activeProcessorCount >= 2 ? 2 : 1
+        let output = ProbeOutput()
+        DispatchQueue.concurrentPerform(iterations:workers + 1) { part in
+            if part == workers {
+                output.digest = SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()
+                return
+            }
+            let reader: PDFDocument
+            if part == 0 { reader = doc }
+            else {
+                guard let other = PDFDocument(data:data), !other.isLocked, other.pageCount == count else { exit(65) }
+                reader = other
+            }
+            for i in (count * part / workers)..<(count * (part + 1) / workers) {
+                autoreleasepool {
+                    guard let page = reader.page(at:i) else { exit(65) }
+                    let b = page.bounds(for:.mediaBox)
+                    guard [b.minX,b.minY,b.width,b.height].allSatisfy({$0.isFinite}),
+                          b.width>0,b.height>0,b.width<100000,b.height<100000 else { exit(65) }
+                    _ = page.string
+                }
             }
         }
-        let result=Result(pages:doc.pageCount,digest:SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined())
+        let result = Result(pages:count,digest:output.digest)
         try JSONEncoder().encode(result).write(to:URL(fileURLWithPath:args[2]),options:.atomic)
     }
 } catch { exit(65) }

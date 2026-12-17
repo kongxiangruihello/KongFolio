@@ -91,10 +91,9 @@ struct ReaderPaginationPanel: View {
     @State private var first = "1"
     @State private var end = ""
     @State private var prefix = ""
-    @State private var target = ""
     @State private var notice = ""
     private var path:String { workspace.displayPath ?? "" }
-    private var segments:[PrintedPageSegment] { research.state.labels[path] ?? [] }
+    private var segments:[PrintedPageSegment] { research.state.labels[research.pageMappingKey(path)] ?? [] }
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             Text("当前 PDF 第 \(workspace.selection + 1) 页 · 共 \(workspace.count) 页").font(.headline)
@@ -106,13 +105,8 @@ struct ReaderPaginationPanel: View {
                 Button("添加页码段") { add() }.disabled(controller.busy || path.isEmpty)
             }
             HStack {
-                TextField("输入完整印刷页码",text:$target)
-                Button("跳转") {
-                    if !target.isEmpty, let page = research.page(path:path,label:target,count:workspace.count) {
-                        workspace.selectPage(page); notice = "已定位至 PDF 第 \(page+1) 页"
-                    } else { notice = "未找到对应页，请核对前缀或页码。" }
-                }
-                Button("复制当前页完整出处") { workspace.copyBookReference(); notice = "已复制" }
+                PrintedPageJump(workspace:workspace,research:research)
+                Button("复制当前页完整出处") { workspace.copyBookReference(); notice = workspace.status }
             }
             List(segments) { segment in
                 HStack {

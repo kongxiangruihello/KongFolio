@@ -34,7 +34,9 @@ struct ProjectArchive: Codable {
     var dirty: Bool
     var projectPath: String?
 
-    func validate() throws {
+    func validate() throws { _ = try validatedPageCount() }
+
+    func validatedPageCount() throws -> Int {
         guard (2...ProjectArchive.currentVersion).contains(version), let doc = PDFDocument(data: pdf), !doc.isLocked, doc.pageCount > 0 else {
             throw FolioError(message: "项目格式不受支持或数据已损坏。")
         }
@@ -51,6 +53,7 @@ struct ProjectArchive: Codable {
         for recipe in recipes.values {
             guard PDFDocument(data: recipe.originalPDF)?.pageCount == 1 else { throw FolioError(message: "原始图片数据损坏。") }
         }
+        return doc.pageCount
     }
 
     static func read(_ url: URL) throws -> ProjectArchive {

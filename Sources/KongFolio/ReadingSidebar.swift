@@ -259,9 +259,9 @@ struct ReadingSidebar: View {
     }
 
     private func pageText(_ index: Int) -> String {
-        if let path = workspace.displayPath, let segment = workspace.store?.research.segment(path: path, page: index) { return "第 \(index + 1) 页 · " + (segment.label(index).map { "印刷页码 " + $0 } ?? "无印刷页码") }
-        guard let page = workspace.document.page(at: index), let label = ReadingServices.pageLabel(page, index: index) else { return "第 \(index + 1) 页" }
-        return "第 \(index + 1) 页 · 印刷页码 \(label)"
+        let physical = "第 \(index + 1) 页"
+        guard let label = workspace.printedPageLabel(index) else { return physical }
+        return physical + " · " + (label == "无印刷页码" ? label : "印刷页码 " + label)
     }
 
     private func bibliographyBinding(_ key: WritableKeyPath<Bibliography, String>) -> Binding<String> {

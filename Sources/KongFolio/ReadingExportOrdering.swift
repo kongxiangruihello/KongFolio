@@ -50,7 +50,11 @@ enum ReadingExportOrdering {
     static func citation(_ value:ReadingCitation) -> String {
         let edition = value.edition.flatMap{$0.isEmpty ? nil : $0}
         let publication=value.publication?.summary ?? ""
-        return (value.author.isEmpty ? "" : value.author+"：")+"《"+value.title+"》"+(edition.map{"，"+$0} ?? "")+(publication.isEmpty ? "":"，"+publication)+"，PDF 第 \(value.source.page+1) 页"+(value.source.pageLabel.map{"（印刷页码 "+$0+"）"} ?? "")
+        let page = value.source.pageLabel?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+        let suffix = page.isEmpty ? "" : (page == "无印刷页码" ? "（无印刷页码）" : "（印刷页码 "+page+"）")
+        let book = (value.author.isEmpty ? "" : value.author+"：")+"《"+value.title+"》"
+        let details = (edition.map{"，"+$0} ?? "")+(publication.isEmpty ? "":"，"+publication)
+        return book + details + "，PDF 第 \(value.source.page+1) 页" + suffix
     }
     static func sourceLine(_ citation: ReadingCitation, index: Int, rendered: String) -> String {
         "\(index+1). "+sourceDetail(citation,rendered:rendered)

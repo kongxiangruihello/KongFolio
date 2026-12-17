@@ -40,13 +40,14 @@ extension Workspace {
         navigationToken = UUID()
         saveReadingRecord(capture:false)
     }
-    func copyBookReference() {
-        guard count > 0 else { return }
-        let source = readingCitation(trackVisual:false)
+    func copyBookReference(page: Int? = nil, pasteboard: NSPasteboard = .general) {
+        let index = page ?? selection
+        guard (0..<count).contains(index) else { status = "当前页已失效"; return }
+        let source = readingCitation(page:index,trackVisual:false,trackIdentity:false)
         let text = ReadingExportOrdering.citation(source)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text,forType:.string)
-        status = "已复制当前页出处"
+        pasteboard.clearContents()
+        guard pasteboard.setString(text,forType:.string) else { status = "无法写入剪贴板"; return }
+        status = source.source.pageLabel == nil ? "已复制出处，仅含 PDF 页序，印刷页码待核对" : "已复制该页出处"
     }
     func restoreBookPanel() {
         guard let path = progressPath else { return }

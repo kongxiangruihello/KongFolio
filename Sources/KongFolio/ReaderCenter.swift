@@ -9,6 +9,7 @@ struct ReaderCenter: View {
     @State private var tab = 0
     @State private var includeBooks = false
     @State private var diagnosticMessage = ""
+    @State private var showOpening = true
     private var workspaces: [Workspace] { store.tabs.compactMap(\.workspace) }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
@@ -60,7 +61,32 @@ struct ReaderCenter: View {
                 ScrollView { Text(warnings.joined(separator:"\n")).foregroundStyle(.red).textSelection(.enabled) }.frame(maxHeight:78)
             }
             Divider()
-            Text("最近关闭的文献 · 本次运行").font(.headline)
+            Picker("本次运行",selection:$showOpening) {
+                Text("最近打开").tag(true)
+                Text("最近关闭").tag(false)
+            }.pickerStyle(.segmented).frame(maxWidth:260)
+            if showOpening { openingList } else { closingList }
+        }
+    }
+    private var openingList: some View {
+        VStack(alignment:.leading) {
+            if performance.openings.isEmpty { Text("单独打开 PDF 后，这里会显示各阶段耗时。").foregroundStyle(.secondary) }
+            List(performance.openings) { row in
+                VStack(alignment:.leading,spacing:4) {
+                    HStack {
+                        Text("\(row.pages) 页 · \(row.sizeMB) MB    载入 \(row.readyMS) ms").bold()
+                        Spacer()
+                        Text(row.reused ? "内容一致，复用检查" : "逐页检查").foregroundStyle(.secondary)
+                    }
+                    Text("准备及排队 \(row.prepareMS) ms    读取及指纹 \(row.fileMS) ms    检查 \(row.checkMS) ms")
+                    Text("阅读资料 \(row.recordsMS) ms    载入文档 \(row.loadMS) ms    首次布局 " + (row.firstLayoutMS.map { "\($0) ms" } ?? "未记录"))
+                }.font(.callout).monospacedDigit().padding(.vertical,3)
+            }
+            Text("首次布局从打开请求开始计时，包含等待读取的时间。后台标签可能要到选中后才布局。").font(.caption)
+        }
+    }
+    private var closingList: some View {
+        VStack(alignment:.leading) {
             if performance.recent.isEmpty { Text("关闭文献后，这里会显示各阶段耗时。").foregroundStyle(.secondary) }
             List(performance.recent,id:\.stamp) { row in
                 VStack(alignment:.leading) {
@@ -101,9 +127,10 @@ struct ReaderCenter: View {
                 let version:String
                 let residentMB:Int
                 let loaded:Int
+                let opening:[ReaderOpenSample]
                 let closing:[ReaderCloseSample]
             }
-            let report = Report(version:Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "",residentMB:store.residentMemoryMB,loaded:workspaces.filter{$0.count>0}.count,closing:performance.recent)
+            let report = Report(version:Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "",residentMB:store.residentMemoryMB,loaded:workspaces.filter{$0.count>0}.count,opening:performance.openings,closing:performance.recent)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
             try encoder.encode(report).write(to:url,options:.atomic)

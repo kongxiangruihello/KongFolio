@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct BookmarkSidebar: View {
     @ObservedObject var workspace: Workspace
@@ -13,10 +14,12 @@ struct BookmarkSidebar: View {
         let items: [PageBookmark]
         let query: String
         let order: BookmarkListOrder
+        let printed: Set<Int>?
     }
 
     var body: some View {
-        let request = Request(items:workspace.bookmarks, query:query, order:order)
+        let request = Request(items:workspace.bookmarks,query:query,order:order,
+                              printed:workspace.bookmarkPrintedPages(query))
         let direct = query.isEmpty && order == .added
         VStack(alignment:.leading,spacing:8) {
             controls.padding(.horizontal,10)
@@ -35,7 +38,10 @@ struct BookmarkSidebar: View {
                 do { try await Task.sleep(nanoseconds:120_000_000) } catch { return }
             }
             let worker = Task.detached(priority:.userInitiated) {
-                request.order.rows(request.items,query:request.query)
+                if let pages = request.printed {
+                    return request.order.rows(request.items.filter { pages.contains($0.page) },query:"")
+                }
+                return request.order.rows(request.items,query:request.query)
             }
             let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
             guard !Task.isCancelled else { return }
@@ -77,7 +83,7 @@ struct BookmarkSidebar: View {
             }
             HStack(spacing:4) {
                 TextField("搜名称或页码",text:$query)
-                    .help("名称支持简繁通查，输入 #12 只查看 PDF 第 12 页")
+                    .help("名称支持简繁通查。#12 查 PDF 第 12 页，@12 查手动设置的印刷页码")
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName:"xmark.circle.fill") }
                         .buttonStyle(.plain).accessibilityLabel("清除书签筛选")
@@ -96,7 +102,8 @@ struct BookmarkSidebar: View {
         Text("\(items.count) / \(workspace.bookmarks.count) 条书签 · \(order.rawValue)")
             .font(.caption).foregroundStyle(.secondary).padding(.horizontal,10)
         if items.isEmpty {
-            Text("没有匹配的书签").foregroundStyle(.secondary).padding(10)
+            Text(workspace.bookmarkPrintedPages(query) == nil ? "没有匹配的书签" : "没有符合该印刷页码的书签，请核对已保存的页码段。")
+                .foregroundStyle(.secondary).padding(10)
         } else {
             List(items) { item in
                 HStack(spacing:6) {
@@ -106,6 +113,13 @@ struct BookmarkSidebar: View {
                             Text(pageText(item.page)).font(.caption).foregroundStyle(.secondary)
                         }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(item.label)
+                    .contextMenu {
+                        Button("复制此页完整出处") { workspace.copyBookReference(page:item.page) }
+                        Button("复制书签名称") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(item.label,forType:.string)
+                        }
+                    }
                     Button { proposed = item.label; editing = item } label: { AppIcon("pencil") }
                         .buttonStyle(.plain).disabled(!workspace.canEditBookmarks)
                         .help("重命名").accessibilityLabel("重命名书签")

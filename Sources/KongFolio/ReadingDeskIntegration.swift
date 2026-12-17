@@ -14,13 +14,18 @@ extension Workspace {
         let canonical = ReadingProgress.canonicalPath(path); journalSourceIdentity = (path,canonical); return canonical
     }
     func printedPageLabel(_ index: Int) -> String? {
-        let embedded = document.page(at: index).flatMap { ReadingServices.pageLabel($0, index: index) }
-        let label = store?.research.displayLabel(path: displayPath ?? "", page: index, fallback: embedded ?? "") ?? embedded ?? ""
-        return label.isEmpty ? nil : label
+        guard (0..<count).contains(index) else { return nil }
+        if let path = displayPath, let research = store?.research {
+            guard research.warning(path:path) == nil else { return nil }
+            if let segment = research.segment(path:path,page:index) {
+                return segment.label(index) ?? "无印刷页码"
+            }
+        }
+        return document.page(at:index).flatMap { ReadingServices.pageLabel($0,index:index) }
     }
-    func readingCitation(page index:Int? = nil,rects:[CGRect] = [],anchor:String? = nil,trackVisual:Bool = true) -> ReadingCitation {
+    func readingCitation(page index:Int? = nil,rects:[CGRect] = [],anchor:String? = nil,trackVisual:Bool = true,trackIdentity:Bool = true) -> ReadingCitation {
         let i = index ?? selection
-        let label = printedPageLabel(i) ?? (store == nil ? nil : String(i + 1))
+        let label = printedPageLabel(i)
         var citation=ReadingCitation(source:SourceRef(path:readingJournalPath ?? "",fileName:displayName,page:max(0,i),pageLabel:label,fingerprint:fileBaseline?.digest,rects:rects,anchor:anchor),title:bibliography.title.isEmpty ? title : bibliography.title,author:bibliography.author,edition:bibliography.edition.isEmpty ? nil : bibliography.edition)
         if let path = readingJournalPath {
             let researched = store?.research.periodical(path:displayPath ?? path)
@@ -36,6 +41,7 @@ extension Workspace {
                 let imprint = [bibliography.publisher, bibliography.year].filter { !$0.isEmpty }.joined(separator:"，")
                 if !imprint.isEmpty { citation.publication = ReadingPublication053(published:imprint) }
             }
+            guard trackIdentity else { return citation }
             let identity = ReadingDocumentRegistry053.shared(storage).identity(path,digest:fileBaseline?.digest)
             citation.tracking = ReadingSourceIdentity053(documentID:identity.id,capturedPage:max(0,i),
                 pageFingerprint:pageIdentity053(max(0,i)),capturedPageLabel:label,

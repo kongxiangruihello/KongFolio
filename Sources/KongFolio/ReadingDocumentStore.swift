@@ -26,8 +26,7 @@ enum ReadingDocumentStore {
             value.reading = reading; value.signatureEdits = signatures; value.ocrOriginals = originals
             value.ocrRegions = regions; value.wordDraft = word; value.tableDrafts = tables
             value.readingPageIDs053=readingPageIDs053
-            try value.validate()
-            let count = PDFDocument(data: pdf)?.pageCount ?? 0
+            let count = try value.validatedPageCount()
             guard (reading?.bookmarks ?? []).allSatisfy({ (0..<count).contains($0.page) }),
                   (reading?.outline ?? []).allSatisfy({ (0..<count).contains($0.page) }) else { throw FolioError(message: "阅读资料的页码无效，原记录已保留") }
             return value

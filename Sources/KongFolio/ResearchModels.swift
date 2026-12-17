@@ -30,7 +30,7 @@ struct PrintedPageSegment: Codable, Identifiable, Equatable {
     var style = Style.decimal
     func label(_ page: Int) -> String? {
         guard start >= 0, end >= start, (start...end).contains(page), first > 0, first < 1_000_000, page-start < 1_000_000, style != .none else { return nil }
-        let n = first + page - start
+        let n = first + (page - start)
         return prefix + (style == .roman ? Self.roman(n) : String(n))
     }
     static func roman(_ n: Int) -> String {
@@ -225,7 +225,19 @@ struct CitationTemplate: Codable {
         guard let key = periodicalPaths.key(path, in:state.periodicals) else { return nil }
         return state.periodicals[key]
     }
-    func page(path: String, label: String, count: Int) -> Int? { (0..<count).first { self.label(path: path, page: $0) == label } }
+    func pageMappingKey(_ path: String) -> String {
+        labelPaths.key(path,in:state.labels) ?? path
+    }
+    func pages(path: String, label: String, count: Int) -> [Int] {
+        guard warning(path:path) == nil, let key = labelPaths.key(path,in:state.labels),
+              let values = state.labels[key] else { return [] }
+        if pageLookups[key] == nil { pageLookups[key] = PrintedPageLookup(values) }
+        return pageLookups[key]?.pages(label:label,count:count) ?? []
+    }
+    func page(path: String, label: String, count: Int) -> Int? {
+        let hits = pages(path:path,label:label,count:count)
+        return hits.count == 1 ? hits.first : nil
+    }
     func rules(path: String, project: String) -> [ReplacementRule] { state.dictionary.filter { $0.applies(path: path, project: project) }.map { ReplacementRule(from: $0.from, to: $0.to) } }
     func periodicalProblems() -> [String] {
         let grouped = Dictionary(grouping: state.periodicals.map { ($0.key,$0.value) }, by: { $0.1.journal + "/" + $0.1.year + "/" + $0.1.volume })

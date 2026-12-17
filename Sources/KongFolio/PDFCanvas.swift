@@ -67,6 +67,7 @@ private struct NativePDFCanvas: NSViewRepresentable {
             view.cancelImageExcerptSelections()
             view.dismissCommentEditor()
             view.dismissPageTextEditor()
+            if layoutChanged { view.displayMode = display }
             view.document = workspace.document
             workspace.loadReadingRulerIfNeeded()
             context.coordinator.navigation = nil
@@ -74,7 +75,7 @@ private struct NativePDFCanvas: NSViewRepresentable {
         // Keep PDFKit attached, but apply only the final page selection when the reader is visible.
         guard !workspace.showsPageThumbnails else { return }
         view.refreshReadingRuler()
-        if layoutChanged { view.displayMode = display }
+        if layoutChanged && !replaced { view.displayMode = display }
         if replaced || layoutChanged || context.coordinator.navigation != workspace.navigationToken {
             if let scale = workspace.readingScale { view.autoScales = false; view.scaleFactor = scale } else { view.autoScales = true }
             if let page = workspace.page {
@@ -88,7 +89,11 @@ private struct NativePDFCanvas: NSViewRepresentable {
         } else if view.contentFilters.isEmpty == workspace.nightReading {
             workspace.applyNightReading()
         }
-        if context.coordinator.revision != workspace.revision { view.layoutDocumentView(); context.coordinator.revision = workspace.revision }
+        if context.coordinator.revision != workspace.revision {
+            // PDFKit already lays out an assigned document or a new display mode.
+            if !replaced && !layoutChanged { view.layoutDocumentView() }
+            context.coordinator.revision = workspace.revision
+        }
         context.coordinator.observeScroll(view: view)
         view.refreshPageTextSelection()
         view.refreshSearchHighlight()

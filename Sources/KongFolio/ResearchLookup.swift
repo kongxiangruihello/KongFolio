@@ -43,3 +43,41 @@ struct PrintedPageLookup {
         return lo < ranges.count && ranges[lo].start <= page ? ranges[lo] : nil
     }
 }
+
+extension PrintedPageLookup {
+    static func normalized(_ text: String) -> String {
+        text.precomposedStringWithCompatibilityMapping.lowercased()
+    }
+
+    /// Resolve each range arithmetically. Do not visit thousands of PDFKit pages.
+    /// A final forward check rejects invalid Roman numerals and shadowed legacy ranges.
+    func pages(label: String, count: Int) -> [Int] {
+        let text = Self.normalized(label).trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !text.isEmpty, count > 0 else { return [] }
+        var result = Set<Int>()
+        for range in ranges where range.style != .none && range.start >= 0 && range.start < count && range.first > 0 {
+            let prefix = Self.normalized(range.prefix)
+            guard text.hasPrefix(prefix) else { continue }
+            let suffix = String(text.dropFirst(prefix.count))
+            guard !suffix.isEmpty else { continue }
+            let number: Int
+            if let n = Int(suffix) { number = n }
+            else if range.style == .roman, suffix.utf8.count <= 15 {
+                let digits: [Character:Int] = ["i":1,"v":5,"x":10,"l":50,"c":100,"d":500,"m":1000]
+                var sum = 0, previous = 0
+                for char in suffix.reversed() {
+                    guard let digit = digits[char] else { sum = 0; break }
+                    sum += digit < previous ? -digit : digit
+                    previous = digit
+                }
+                number = sum
+            } else { continue }
+            guard number >= range.first, number - range.first < count - range.start else { continue }
+            let index = range.start + (number - range.first)
+            guard index <= range.end, let actual = find(index)?.label(index),
+                  Self.normalized(actual) == text else { continue }
+            result.insert(index)
+        }
+        return result.sorted()
+    }
+}
