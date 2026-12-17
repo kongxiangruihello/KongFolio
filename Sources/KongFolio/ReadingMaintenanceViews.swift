@@ -106,7 +106,9 @@ struct ReadingBackupView: View {
             }
             Picker("按日期选择备份",selection:$selected) {
                 Text("请选择备份").tag(nil as String?)
-                ForEach(backups) { value in Text(value.date.formatted(date:.numeric,time:.standard)+" · "+value.kind.rawValue+" · "+String(value.records)+" 条").tag(Optional(value.id)) }
+                ForEach(backups) { value in
+                    Text(verbatim: backupLabel(value)).tag(value.id as String?)
+                }
             }
             if let backup {
                 Button("试恢复并校验…") {
@@ -149,6 +151,10 @@ struct ReadingBackupView: View {
             } catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
         .onChange(of:selected) { _,_ in records = []; page = 0; query = "" }.onChange(of:query) { _,_ in records = []; page = 0 }.onChange(of:size) { _,_ in page = 0 }
+    }
+    private func backupLabel(_ value: ReadingBackupStorage.Summary) -> String {
+        let date = value.date.formatted(date: .numeric, time: .standard)
+        return "\(date) · \(value.kind.rawValue) · \(value.records) 条"
     }
     private func status(_ entry:ReadingLibraryItem,backup:ReadingBackup) -> String {
         switch entry {
