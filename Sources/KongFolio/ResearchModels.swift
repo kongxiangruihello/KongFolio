@@ -149,9 +149,21 @@ struct CitationTemplate: Codable {
         var bindings: [String:ResearchSourceBinding]? = nil
     }
     let storage: URL
-    @Published private(set) var state = State()
+    private var labelPaths = ResearchPathIndex()
+    private var periodicalPaths = ResearchPathIndex()
+    var warningPaths = ResearchPathIndex()
+    private var pageLookups = [String:PrintedPageLookup]()
+    @Published private(set) var state = State() {
+        didSet {
+            labelPaths = ResearchPathIndex()
+            periodicalPaths = ResearchPathIndex()
+            pageLookups.removeAll()
+        }
+    }
     @Published private(set) var error: String?
-    @Published var sourceWarnings: [String:String] = [:]
+    @Published var sourceWarnings: [String:String] = [:] {
+        didSet { warningPaths = ResearchPathIndex() }
+    }
     var url: URL { storage.appendingPathComponent("Research/catalog.json") }
     init(storage: URL) {
         self.storage = storage
@@ -199,8 +211,9 @@ struct CitationTemplate: Codable {
         }
     }
     func segment(path: String, page: Int) -> PrintedPageSegment? {
-        let values = state.labels[path] ?? state.labels.first { ReadingProgress.canonicalPath($0.key) == ReadingProgress.canonicalPath(path) }?.value
-        return values?.first(where: { $0.start <= page && $0.end >= page })
+        guard let key = labelPaths.key(path, in:state.labels), let values = state.labels[key] else { return nil }
+        if pageLookups[key] == nil { pageLookups[key] = PrintedPageLookup(values) }
+        return pageLookups[key]?.find(page)
     }
     func label(path: String, page: Int) -> String? { warning(path:path) == nil ? segment(path:path,page:page)?.label(page) : nil }
     func displayLabel(path: String, page: Int, fallback: String) -> String {
@@ -208,7 +221,10 @@ struct CitationTemplate: Codable {
         if let segment = segment(path: path, page: page) { return segment.label(page) ?? "无印刷页码" }
         return fallback
     }
-    func periodical(path: String) -> PeriodicalRecord? { state.periodicals[path] ?? state.periodicals.first { ReadingProgress.canonicalPath($0.key) == ReadingProgress.canonicalPath(path) }?.value }
+    func periodical(path: String) -> PeriodicalRecord? {
+        guard let key = periodicalPaths.key(path, in:state.periodicals) else { return nil }
+        return state.periodicals[key]
+    }
     func page(path: String, label: String, count: Int) -> Int? { (0..<count).first { self.label(path: path, page: $0) == label } }
     func rules(path: String, project: String) -> [ReplacementRule] { state.dictionary.filter { $0.applies(path: path, project: project) }.map { ReplacementRule(from: $0.from, to: $0.to) } }
     func periodicalProblems() -> [String] {

@@ -1,5 +1,6 @@
 import Foundation
 import PDFKit
+import CoreFoundation
 
 struct ReaderCloseSample: Codable {
     var pages: Int
@@ -9,6 +10,8 @@ struct ReaderCloseSample: Codable {
     var draftsMS = 0
     var releaseMS = 0
     var totalMS = 0
+    var tabMS: Int?
+    var idleMS: Int?
     var retainedAfterDelay: Bool?
     var stamp = Date()
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
@@ -24,6 +27,23 @@ struct ReaderCloseSample: Codable {
             guard let self, let index = self.recent.firstIndex(where:{$0.stamp == sample.stamp}) else { return }
             self.recent[index].retainedAfterDelay = document != nil
         }
+    }
+    // Measure after the store has removed the tab and activated its successor.
+    // The next run-loop idle boundary includes pending UI work, not display scan-out.
+    func didCloseTab(stamp: Date, start: Double) {
+        guard let index = recent.firstIndex(where: { $0.stamp == stamp }) else { return }
+        let elapsed = ReaderCloseSample.ms(start)
+        recent[index].tabMS = max(0,elapsed - recent[index].totalMS)
+        recent[index].totalMS = elapsed
+        guard let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue,
+            false, Int.max, { [weak self] _, _ in
+                let idle = ReaderCloseSample.ms(start)
+                Task { @MainActor [weak self] in
+                    guard let self, let i = self.recent.firstIndex(where: { $0.stamp == stamp }) else { return }
+                    self.recent[i].idleMS = idle
+                }
+            }) else { return }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
     static func budget(user: Int, physical: UInt64, pressure: Bool) -> Int {
         let cap = max(128, Int(physical / 1_048_576) / 6)

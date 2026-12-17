@@ -564,6 +564,10 @@ import UniformTypeIdentifiers
     /// Closes a tab after confirming unsaved work. The last tab is never removed: it returns to the start screen.
     func close(_ id: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        var completed: (stamp: Date, start: Double)?
+        defer {
+            if let completed { readerPerformance.didCloseTab(stamp:completed.stamp, start:completed.start) }
+        }
         switch tabs[index] {
         case .document(let workspace):
             if workspace.isImporting { workspace.cancelImport() }
@@ -577,8 +581,8 @@ import UniformTypeIdentifiers
             if !AppEnvironment.isTestRun, !completedCloseSave.contains(id), workspace.count > 0, workspace.dirty || workspace.saving || workspace.captureInProgress || (!workspace.closePrepared && workspace.hasPrivateReadingData) {
                 guard !closingTabs.contains(id) else { return }
                 closingTabs.insert(id)
+                workspace.startCloseSample()
                 Task {
-                    workspace.startCloseSample()
                     let saved = await workspace.finishPendingSave()
                     if !saved || workspace.dirty || workspace.saving { workspace.closeClock = nil }
                     closingTabs.remove(id)
@@ -589,16 +593,9 @@ import UniformTypeIdentifiers
             }
             if workspace.count > 0 {
                 workspace.startCloseSample()
-                let position = workspace.currentViewPosition()
-                let entry = readingBatchEntry(for:workspace)
-                let isReading = !workspace.browsingReadingReference
-                if !workspace.closeDocument() { return }
-                if let entry,isReading {
-                    updateBatchEntry(entry.id) {
-                        $0.position = position
-                        if $0.status == .pending { $0.status = .finished }
-                    }
-                }
+                let started = workspace.closeClock
+                guard workspace.closeDocument() else { workspace.closeClock = nil; return }
+                if let started { completed = (workspace.closeSample.stamp, started) }
             } else { workspace.forgetSource() }
             if tabs.count == 1 { scheduleSessionSave(); return }
         case .note(let note):

@@ -9,13 +9,27 @@ extension Workspace {
         pageMeta.contains { $0.readingID053 != nil || $0.ocrOriginal != nil || $0.ocrRegions != nil } ||
         bibliography != ReadingServices.bibliography(from: document)
     }
+    // Start the ordinary verified companion write while the reader is still open.
+    // Never accept an earlier digest in lieu of checking the file at write time.
+    var earlyCompanionSave: Bool {
+        canSaveCompanionOnly && (count >= 400 || (cachedPDF?.count ?? 0) >= 16 * 1_048_576)
+    }
     func scheduleDirectSave() {
+        guard !AppEnvironment.isTestRun else { directSaveTask?.cancel(); return }
+        enqueueDirectSave()
+    }
+    func enqueueDirectSave() {
         directSaveTask?.cancel()
-        guard !AppEnvironment.isTestRun, !saveConflict, dirty, projectURL != nil || sourceURL?.pathExtension.lowercased() == "pdf" else { return }
+        guard !saveConflict, dirty, projectURL != nil || sourceURL?.pathExtension.lowercased() == "pdf" else { return }
+        let early = earlyCompanionSave && !busy && !drawingInProgress && placingSignature == nil
+        let delay = early ? 0.08 : max(1.2, recoveryDelay)
         directSaveTask = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: UInt64(max(1.2, self?.recoveryDelay ?? 1.2) * 1_000_000_000)) } catch { return }
+            do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
             guard let self, !Task.isCancelled, self.dirty else { return }
-            if self.busy || self.drawingInProgress || self.placingSignature != nil { self.scheduleDirectSave(); return }
+            if self.busy || self.drawingInProgress || self.placingSignature != nil || (early && !self.canSaveCompanionOnly) {
+                self.scheduleDirectSave()
+                return
+            }
             _ = await self.saveInBackground()
         }
     }

@@ -25,7 +25,10 @@ struct ResearchSourceBinding: Codable {
 }
 
 extension ResearchStore {
-    func warning(path: String) -> String? { sourceWarnings.first { ReadingProgress.canonicalPath($0.key) == ReadingProgress.canonicalPath(path) }?.value }
+    func warning(path: String) -> String? {
+        guard let key = warningPaths.key(path, in:sourceWarnings) else { return nil }
+        return sourceWarnings[key]
+    }
     func setWarning(path: String, message: String?) { sourceWarnings[path] = message }
     func bind(path: String, value: ResearchSourceBinding) throws {
         try update { if $0.bindings == nil { $0.bindings = [:] }; $0.bindings?[path] = value }

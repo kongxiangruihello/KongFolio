@@ -810,11 +810,10 @@ import UniformTypeIdentifiers
         } else { searchResume = nil }
         let progressClock = ReaderCloseSample.now()
         autoTask?.cancel(); autoTask = nil
-        saveReadingRecord()
+        saveReadingRecord(finishing: !keepingSource && closeClock != nil)
         stopReaderWork()
         closeSample.progressMS = ReaderCloseSample.ms(progressClock)
         if !keepingSource { trail = ReadingTrail() }
-        autoTask?.cancel(); autoTask = nil
         if !keepingSource { readingBatchEntryID = nil }
         let draftsClock = ReaderCloseSample.now()
         if keepingSource || closeClock == nil {

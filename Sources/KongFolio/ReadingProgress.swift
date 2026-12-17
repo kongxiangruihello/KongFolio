@@ -202,9 +202,9 @@ extension Workspace {
             self.saveReadingRecord()
         }
     }
-    func saveReadingRecord(capture: Bool = true, markVisited: Bool = false, updateDate:Bool = true) {
+    func saveReadingRecord(capture: Bool = true, markVisited: Bool = false, updateDate:Bool = true, finishing: Bool = false) {
         guard !browsingReadingReference, let path = progressPath, count > 0, (0..<count).contains(selection) else { return }
-        if capture { captureReadingPosition(scheduleSave: false) }
+        if capture { captureReadingPosition(scheduleSave: false, scheduleRecovery: !finishing) }
         var record = ReadingProgress.load(path: path, defaults: readingDefaults)
         record.last = selection; record.pages = count; if updateDate { record.date = Date() }; record.title = displayName
         record.pageLabel = printedPageLabel(selection)
@@ -212,7 +212,7 @@ extension Workspace {
         record.panelWidth = bookSidebarWidth
         record.x = readingPoint.map { Double($0.x) }; record.y = readingPoint.map { Double($0.y) }
         record.scale = readingScale; record.layout = readingLayout
-        if record.bookmark == nil, readingBookmarkTask == nil {
+        if !finishing, record.bookmark == nil, readingBookmarkTask == nil {
             readingBookmarkTask = Task { [weak self] in
                 let bytes = await Task.detached(priority:.utility) { try? URL(fileURLWithPath:path).bookmarkData(options:.minimalBookmark,includingResourceValuesForKeys:nil,relativeTo:nil) }.value
                 guard let self else { return }; defer { self.readingBookmarkTask = nil }
@@ -226,7 +226,10 @@ extension Workspace {
         record.save(path: path, defaults: readingDefaults)
         if let store, let entry = store.readingBatchEntry(for:self) {
             let position = ViewPosition(selection:selection,x:record.x,y:record.y,scale:record.scale)
-            store.updateBatchEntry(entry.id) { $0.position = position }
+            store.updateBatchEntry(entry.id) {
+                $0.position = position
+                if finishing && $0.status == .pending { $0.status = .finished }
+            }
         }
         NotificationCenter.default.post(name:.shelfReadingProgressChanged,object:self,userInfo:["path":path,"progress":record])
     }

@@ -4,6 +4,7 @@ import pathlib
 import re
 import sys
 import json
+import statistics
 
 if sys.argv[1] == '--collect':
     systems = {}
@@ -39,6 +40,22 @@ results['growthMB'] = int(mem[4])-int(mem[2])
 for mb, mode, opening, closing in re.findall(r'KFVolume mb=(\d+) pages=\d+ mode=(\w+) open_ms=(\d+) close_ms=(\d+)', log):
     results[f'{mb}_{mode}_open'] = int(opening)
     results[f'{mb}_{mode}_close'] = int(closing)
+# Measure immediate close separately from a reader who stays on the page
+# for 350 ms after adding a second bookmark. Never pool the two series.
+for mode in ('read','bookmark','settled','reopen','native'):
+    if mode == 'native':
+        durations = [int(n) for n in re.findall(r'^KFRepeated native close_ms=(\d+)',log,re.M)]
+    else:
+        samples = re.findall(r'^KFCompare trial=(\d+) save_ms=(\d+) mb=100 pages=487 mode=' +
+                             mode + r' open_ms=\d+ close_ms=(\d+)', log, re.M)
+        if sorted(int(row[0]) for row in samples) != list(range(1,21)):
+            sys.exit('Missing or duplicate 487-page trial for ' + mode)
+        durations = [int(row[2]) for row in samples]
+        results['repeat_' + mode + '_save_median'] = statistics.median(int(row[1]) for row in samples)
+    if len(durations) != 20:
+        sys.exit('Expected 20 close measurements for ' + mode)
+    results['repeat_' + mode + '_median'] = statistics.median(durations)
+    results['repeat_' + mode + '_p95'] = sorted(durations)[18]
 lines = ['### Reader performance · ' + osname, '', '| Metric | Reference ' + reference['version'] + ' | Current |', '|---|---:|---:|']
 failures = []
 for key, value in results.items():

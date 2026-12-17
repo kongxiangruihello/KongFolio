@@ -48,7 +48,7 @@ jobs:
           export KF_SCAN_DIR="$RUNNER_TEMP/kf-scans"
           python3 scripts/reader-scans.py "$KF_SCAN_DIR"
           KF_RECORDS=100000 KF_CLOSE_ROUNDS=500 swift test 2>&1 | tee ci-logs/xctest.log
-          grep -E '^KF(487|Memory|Scale|Volume)' ci-logs/xctest.log | tee ci-logs/reader-performance.log
+          grep -E '^KF(487|Memory|Scale|Volume|Compare|Repeated)' ci-logs/xctest.log | tee ci-logs/reader-performance.log
           python3 scripts/reader-regression.py "${{ matrix.os }}" ci-logs/xctest.log
       - name: Portable test script
         # Compiling the standalone test runner can take over ten minutes on a slow host.
@@ -81,21 +81,21 @@ jobs:
         if: always()
         run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
 
-  release-v0640:
+  release-v0641:
     needs: macos
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/validation/reader-0641-'))
     runs-on: macos-15
     timeout-minutes: 25
     permissions:
       contents: write
       actions: read
     concurrency:
-      group: release-v0.64.0
+      group: release-v0.64.1-${{ github.ref }}
       cancel-in-progress: false
     env:
-      TAG: v0.64.0
-      VERSION: 0.64.0
-      BUILD_NUMBER: 155
+      TAG: v0.64.1
+      VERSION: 0.64.1
+      BUILD_NUMBER: 156
     steps:
       - uses: actions/checkout@v4
       - name: Check release version and tag
@@ -137,8 +137,15 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$BUILD_NUMBER"
           shasum -a 256 "$dmg" "$zip" > SHA256SUMS
           shasum -a 256 -c SHA256SUMS
+      - name: Save verified test packages
+        if: steps.version.outputs.package == 'true' && github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: KongFolio-0.64.1-candidate
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
       - name: Publish verified assets
-        if: steps.version.outputs.package == 'true'
+        if: steps.version.outputs.package == 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

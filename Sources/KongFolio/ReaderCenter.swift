@@ -66,9 +66,13 @@ struct ReaderCenter: View {
                 VStack(alignment:.leading) {
                     HStack {
                         Text(row.stamp,style:.time)
-                        Text("\(row.pages) 页 · \(row.sizeMB) MB    共 \(row.totalMS) ms").bold()
+                        Text("\(row.pages) 页 · \(row.sizeMB) MB    关闭 \(row.totalMS) ms").bold()
                         Spacer()
                         Text(releaseText(row)).foregroundStyle(.secondary)
+                    }
+                    if let tab = row.tabMS {
+                        Text("标签切换 \(tab) ms    从关闭请求到主线程首次空闲 " + (row.idleMS.map { "\($0) ms" } ?? "测量中"))
+                            .font(.caption).monospacedDigit()
                     }
                     Text("准备及保存 \(row.saveMS) ms    进度 \(row.progressMS) ms    草稿 \(row.draftsMS) ms    清理 \(row.releaseMS) ms")
                         .font(.caption).monospacedDigit()

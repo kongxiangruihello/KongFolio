@@ -318,7 +318,7 @@ extension Workspace {
     }
     func deleteBookmark(_ id: UUID) { checkpoint(); bookmarks.removeAll { $0.id == id }; edited(pdfChanged: false) }
     func openOutline(_ entry: OutlineEntry) { selectPage(entry.page); readingPoint = entry.point; navigationToken = UUID() }
-    func captureReadingPosition(scheduleSave: Bool = true) {
+    func captureReadingPosition(scheduleSave: Bool = true, scheduleRecovery: Bool = true) {
         guard !showsPageThumbnails, let view = pdfView, view.document === document,
               let destination = view.currentDestination, let page = destination.page,
               document.index(for: page) == selection else { return }
@@ -326,7 +326,7 @@ extension Workspace {
         guard point.x.isFinite, point.y.isFinite, readingPoint != point || readingScale != scale else { return }
         readingPoint = point; readingScale = scale
         if scheduleSave { scheduleReadingRecord() }
-        schedulePositionRecovery()
+        if scheduleRecovery { schedulePositionRecovery() }
     }
     /// Copies the selected text (or the page being read, when nothing is selected) in reading order. On a vertical page
     /// that was recognised here that means a line per column, right to left; PDFKit's own copy would read the columns
