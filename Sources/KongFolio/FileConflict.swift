@@ -34,7 +34,10 @@ extension Workspace {
     }
     func handleSaveError(_ failure: Error) {
         if failure is FileConflict { saveConflict = true; status = failure.localizedDescription; _ = flushRecovery() }
-        else { error = "保存失败，修改已保留在恢复副本：\(failure.localizedDescription)" }
+        else {
+            let protected = flushRecovery()
+            error = (protected ? "保存失败，修改已保留在恢复副本：" : "文件与恢复副本都未能保存，请保留窗口并另存：" ) + failure.localizedDescription
+        }
     }
     func saveConflictCopy(to destination: URL) throws {
         guard let original = historySource, destination.standardizedFileURL != original.standardizedFileURL else { throw FolioError(message: "请使用与原文件不同的位置") }

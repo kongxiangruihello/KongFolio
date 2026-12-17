@@ -28,7 +28,7 @@ extension Workspace {
                 citation.publication = ReadingPublication053(periodical:periodical.journal,
                     issue:[periodical.volume,periodical.issue].filter{!$0.isEmpty}.joined(separator:" · "),
                     published:periodical.date.isEmpty ? periodical.year : periodical.date)
-            } else if let metadata = store?.library.books.first(where:{ $0.path == path })?.issueMetadata, !metadata.periodical.isEmpty {
+            } else if let metadata = store?.library.book(path: path)?.issueMetadata, !metadata.periodical.isEmpty {
                 citation.publication = ReadingPublication053(periodical:metadata.periodical,
                     issue:[metadata.volume,metadata.issue].filter{!$0.isEmpty}.joined(separator:" · "),published:metadata.year)
             }

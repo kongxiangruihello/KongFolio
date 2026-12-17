@@ -53,7 +53,18 @@ struct ManagedReadingShortcut: Codable, Identifiable, Equatable {
     private(set) var reflectionWriteCount = 0
     var didRelink: ((String,URL) -> Void)?
     let storage: URL
-    @Published private(set) var catalog = Catalog()
+    private var pathIndex: [String:Int]?
+    private var canonicalIndex: [String:Int]?
+    private var idIndex: [UUID:Int]?
+    private var catalogRevision = 0
+    @Published private(set) var catalog = Catalog() {
+        didSet {
+            catalogRevision += 1
+            pathIndex = nil
+            canonicalIndex = nil
+            idIndex = nil
+        }
+    }
     @Published private(set) var error: String?
     var url: URL { storage.appendingPathComponent("Library/catalog.json") }
     var books: [LibraryBook] { catalog.books }
@@ -121,10 +132,12 @@ struct ManagedReadingShortcut: Codable, Identifiable, Equatable {
         reflectionTask?.cancel(); reflectionTask = nil
         while let reflectionWrite { try await reflectionWrite.value }
         guard reflectionPending else { return }
-        let next = catalog, destination = url
+        let next = catalog, destination = url, expectedRevision = catalogRevision
         reflectionPending = false
         let write = Task { [self] in
             defer { reflectionWrite = nil }
+            // A synchronous commit may already have persisted a newer snapshot.
+            guard expectedRevision == catalogRevision else { return }
             do {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     catalogWriter.async {
@@ -180,9 +193,24 @@ struct ManagedReadingShortcut: Codable, Identifiable, Equatable {
     }
     nonisolated static func supports(_ url: URL) -> Bool { ["pdf", "kongfolio"].contains(url.pathExtension.lowercased()) || TextImport.handles(url) }
     func book(path: String) -> LibraryBook? {
-        if let exact = books.first(where: { $0.path == path }) { return exact }
+        if pathIndex == nil {
+            pathIndex = Dictionary(books.enumerated().map { ($0.element.path,$0.offset) }, uniquingKeysWith: min)
+        }
+        if let index = pathIndex?[path] { return books[index] }
         let identity = ReadingProgress.canonicalPath(path)
-        return books.first { ReadingProgress.canonicalPath($0.path) == identity }
+        if let index = pathIndex?[identity] { return books[index] }
+        if canonicalIndex == nil {
+            canonicalIndex = Dictionary(books.enumerated().map { (ReadingProgress.canonicalPath($0.element.path),$0.offset) }, uniquingKeysWith: min)
+        }
+        guard let index = canonicalIndex?[identity] else { return nil }
+        return books[index]
+    }
+    func book(id: UUID) -> LibraryBook? {
+        if idIndex == nil {
+            idIndex = Dictionary(books.enumerated().map { ($0.element.id,$0.offset) }, uniquingKeysWith: min)
+        }
+        guard let index = idIndex?[id] else { return nil }
+        return books[index]
     }
     /// Canonicalize each distinct path once, then use a set rather than rescanning the entire shelf for every record.
     nonisolated static func historyIdentities(_ paths: [String], resolve: (String)->String = ReadingProgress.canonicalPath) -> [String:String] {
@@ -268,7 +296,7 @@ struct ManagedReadingShortcut: Codable, Identifiable, Equatable {
         }
         return PreparedManualBooks(books:books,identities:identities,existing:Set(catalog.books.map(\.id)))
     }
-    private func applyManualBooks(_ prepared:PreparedManualBooks, drafts:[String:ShelfImportDraft] = [:], favorite:Bool = false) throws {
+    private func applyManualBooks(_ prepared:PreparedManualBooks, drafts:[String:ShelfImportDraft] = [:], favorite:Bool = false, deferred:Bool = false) throws {
         var next = catalog, known = Set(catalog.books.map{prepared.identities[$0.path] ?? $0.path})
         var digests = Set(catalog.books.filter{!prepared.existing.contains($0.id)}.compactMap(\.shelfDigest))
         for candidate in prepared.books where known.insert(candidate.path).inserted {
@@ -283,11 +311,11 @@ struct ManagedReadingShortcut: Codable, Identifiable, Equatable {
             next.books.append(book)
             next.pendingBooks?.removeAll{$0.id == book.id}
         }
-        if next != catalog { try applyShelfEdit(next,name:"添加书籍") }
+        if next != catalog { try applyShelfEdit(next,name:"添加书籍",deferred:deferred) }
     }
     func setDocumentFavorite(_ value: Bool, url: URL) async throws {
         if let existing = book(path: url.path) {
-            try editShelfBooks([existing.id], name: "更改收藏") { $0.favorite = value }
+            try await editShelfBooksInBackground([existing.id], name: "更改收藏") { $0.favorite = value }
             return
         }
         guard value else { return }
@@ -298,10 +326,11 @@ struct ManagedReadingShortcut: Codable, Identifiable, Equatable {
         try Task.checkCancellation()
         // Another import can finish while the file digest is being computed.
         if let existing = book(path: url.path) {
-            try editShelfBooks([existing.id], name: "更改收藏") { $0.favorite = true }
+            try await editShelfBooksInBackground([existing.id], name: "更改收藏") { $0.favorite = true }
             return
         }
-        try applyManualBooks(prepared, favorite: true)
+        try applyManualBooks(prepared, favorite: true, deferred: true)
+        try await flushReflections()
         guard book(path: url.path)?.favorite == true else {
             throw FolioError(message: "书架中已有相同内容的副本，请在个人书架中收藏该副本。")
         }
@@ -318,7 +347,8 @@ struct ManagedReadingShortcut: Codable, Identifiable, Equatable {
             if !bibliography.year.isEmpty { prepared.books[0].shelfYear = bibliography.year }
         }
         let annotations = Dictionary(drafts.map{(prepared.identities[$0.url.path] ?? $0.url.path,$0)},uniquingKeysWith:{first,_ in first})
-        try Task.checkCancellation(); try applyManualBooks(prepared,drafts:annotations)
+        try Task.checkCancellation(); try applyManualBooks(prepared,drafts:annotations,deferred:true)
+        try await flushReflections()
     }
     func update(_ book: LibraryBook) throws {
         var next = catalog
@@ -380,10 +410,22 @@ struct ManagedReadingShortcut: Codable, Identifiable, Equatable {
         for index in next.books.indices where ids.contains(next.books[index].id) { edit(&next.books[index]) }
         if next != catalog { try applyShelfEdit(next,name:name) }
     }
-    private func applyShelfEdit(_ next:Catalog,name:String) throws {
+    func editShelfBooksInBackground(_ ids: Set<UUID>, name: String, edit: (inout LibraryBook) -> Void) async throws {
+        var next = catalog
+        for i in next.books.indices where ids.contains(next.books[i].id) { edit(&next.books[i]) }
+        try applyShelfEdit(next, name: name, deferred: true)
+        // Consecutive selection changes share a disk write. Closing always drains pending changes.
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        try await flushReflections()
+    }
+    private func applyShelfEdit(_ next:Catalog,name:String,deferred:Bool = false) throws {
         guard catalog != next else { return }
         let previous = catalog
-        try commit(next)
+        if deferred {
+            if let error { throw FolioError(message: error) }
+            catalog = next
+            reflectionPending = true
+        } else { try commit(next) }
         shelfUndo = (previous,next)
         shelfUndoName = name
     }

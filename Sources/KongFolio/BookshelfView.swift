@@ -798,8 +798,11 @@ struct BookLibraryView: View {
     }
     private func promptTopic(adding ids:Set<UUID> = []) { renamedTopic = nil;topicName = "";topicBooks = ids;newTopic = true }
     private func perform(_ work:() throws -> Void) { do { try work() } catch { message = error.localizedDescription } }
-    private func change(_ ids:Set<UUID>,_ name:String,_ edit:(inout LibraryBook)->Void) {
-        perform { try library.editShelfBooks(ids,name:name,edit:edit);message = "已"+name }
+    private func change(_ ids:Set<UUID>,_ name:String,_ edit:@escaping (inout LibraryBook)->Void) {
+        Task { @MainActor in
+            do { try await library.editShelfBooksInBackground(ids,name:name,edit:edit);message = "已"+name }
+            catch { message = "书架修改尚未保存，退出前将重试。" + error.localizedDescription }
+        }
     }
     private func previewImport(_ urls:[URL]) {
         var known = Set<URL>()

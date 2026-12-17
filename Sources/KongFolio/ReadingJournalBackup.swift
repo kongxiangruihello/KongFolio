@@ -65,7 +65,9 @@ enum ReadingBackupStorage {
     }
     static func daily(_ state:ReadingJournalState,folder:URL,date:Date = Date()) throws {
         guard !state.records.isEmpty || !state.essays.isEmpty else { return }
-        if try inventory(folder).entries.contains(where:{$0.kind == .daily && Calendar.current.isDate($0.date,inSameDayAs:date)}) { return }
+        if let todays = try inventory(folder).entries.first(where:{$0.kind == .daily && Calendar.current.isDate($0.date,inSameDayAs:date)}) {
+            if let _ = try? read(todays.id, folder: folder) { return }
+        }
         try capture(state,folder:folder,kind:.daily,date:date)
     }
     static func selection(_ id:String,ids:Set<ReadingLibraryID>,folder:URL) throws -> ReadingJournalTransfer {

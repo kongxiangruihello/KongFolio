@@ -38,7 +38,8 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p ci-logs
-          swift test 2>&1 | tee ci-logs/xctest.log
+          KF_RECORDS=100000 KF_CLOSE_ROUNDS=100 swift test 2>&1 | tee ci-logs/xctest.log
+          grep -E '^KF(487|Memory|Scale)' ci-logs/xctest.log | tee ci-logs/reader-performance.log
       - name: Portable test script
         if: success() || failure()
         # Compiling the standalone test runner can take over ten minutes on a slow host.
@@ -73,7 +74,7 @@ jobs:
         if: always()
         run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
 
-  release-v06066:
+  release-v0630:
     needs: macos
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
@@ -81,12 +82,12 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: release-v0.60.66
+      group: release-v0.63.0
       cancel-in-progress: false
     env:
-      TAG: v0.60.66
-      VERSION: 0.60.66
-      BUILD_NUMBER: 153
+      TAG: v0.63.0
+      VERSION: 0.63.0
+      BUILD_NUMBER: 154
     steps:
       - uses: actions/checkout@v4
       - name: Check release version and tag

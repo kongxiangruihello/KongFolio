@@ -22,7 +22,7 @@ extension Workspace {
     /// Existing documents save without confirmation. A new document asks for a destination only once.
     @discardableResult func saveDirectly(askForDestination: Bool = true) -> Bool {
         if askForDestination,!commitPendingSignatureForSave() { return false }
-        guard !busy, !saving, count > 0, placingSignature == nil else { return false }
+        guard !busy, !saving, !captureInProgress, count > 0, placingSignature == nil else { return false }
         directSaveTask?.cancel()
         if projectURL != nil { return saveProject(background: false, automatic: !askForDestination) }
         let target: URL
@@ -32,40 +32,36 @@ extension Workspace {
             target = chosen
         }
         do {
-            if canSaveCompanionOnly, target == sourceURL, let expected = fileBaseline {
-                let request = DocumentSavePipeline.Request(archive: makeArchive(pdf: cachedPDF ?? Data()),
-                    target: target, expected: expected, storage: storage, recovery: recoveryURL,
-                    automatic: !askForDestination, restoringHistory: false, companionOnly: true,
-                    recordExplicitHistory: true)
-                let result = try DocumentSavePipeline.write(request)
-                dirty = false
-                saveConflict = false
-                error = nil
-                lastVerifiedDocumentSave = Date()
+            let metadataOnly = canSaveCompanionOnly && target == sourceURL
+            let expected = try baseline(for: target)
+            let archive = try snapshot()
+            cancelScheduledRecovery()
+            let request = DocumentSavePipeline.Request(archive: archive, target: target,
+                expected: expected, storage: storage, recovery: recoveryURL, automatic: !askForDestination,
+                restoringHistory: restoringHistory, recoveryGeneration: recoverySequence,
+                companionOnly: metadataOnly, recordExplicitHistory: true)
+            let result = try DocumentSavePipeline.write(request)
+            fileBaseline = result.baseline
+            if let failure = result.companionError {
+                dirty = true
+                error = "PDF 已保存，阅读资料仍在恢复副本中：" + failure.localizedDescription
+                return false
+            }
+            sourceURL = target
+            dirty = false
+            pdfNeedsWrite = false
+            saveConflict = false
+            error = nil
+            lastVerifiedDocumentSave = Date()
+            if !metadataOnly { scheduleReadingAnnotationImport() }
+            try persistWordDraft()
+            try persistTableDrafts()
+            remember([target])
+            if metadataOnly {
                 closePrepared = true
                 discardSavedRecovery()
-                status = result.historyError.map { "阅读资料已保存，历史记录失败：" + $0.localizedDescription } ?? "阅读资料已保存"
-                return true
-            }
-            // Protect the unsaved state before attempting the original-file write.
-            guard flushRecovery() else { return false }
-            let expected = try baseline(for: target)
-            try expected.verify(target)
-            if !restoringHistory { try DocumentHistory.protectExisting(target, storage: storage) }
-            let saved = try expected.writing(target) { try writePDFCopy(to: $0) }
-            fileBaseline = saved
-            var companion = try snapshot(); companion.dirty = false; companion.fileBaseline = saved
-            try ReadingDocumentStore.write(companion, source: target, storage: storage)
-            try SignaturePersistence.write(signatureEditArchives, pdf: target, storage: storage)
-            sourceURL = target; dirty = false; pdfNeedsWrite = false
-            fileBaseline = saved; saveConflict = false; error = nil; lastVerifiedDocumentSave = Date();scheduleReadingAnnotationImport()
-            try persistWordDraft(); try persistTableDrafts()
-            remember([target]); scheduleRecovery()
-            status = "已保存：\(target.lastPathComponent)"
-            do {
-                var archive = try snapshot(); archive.dirty = false
-                try DocumentHistory.record(archive, source: target, storage: storage, label: askForDestination ? "保存 PDF" : "自动保存 PDF", automatic: !askForDestination)
-            } catch { status += "；版本记录失败：\(error.localizedDescription)" }
+            } else { scheduleRecovery() }
+            status = result.historyError.map { "文件已保存，版本记录失败：" + $0.localizedDescription } ?? "已保存：" + target.lastPathComponent
             return true
         } catch {
             handleSaveError(error)

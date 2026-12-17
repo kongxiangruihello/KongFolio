@@ -376,14 +376,22 @@ import UniformTypeIdentifiers
     @Published var memoryBudgetMB = 768 { didSet { readingDefaults.set(memoryBudgetMB, forKey: "KongFolio.memoryBudgetMB"); trimLoadedTabs() } }
     var memoryMonitor: DispatchSourceMemoryPressure?
     var diagnosticMonitor: ResponsivenessMonitor?
+    private var coverPressure = false
 
     func loadedTabsChanged() { trimLoadedTabs() }
 
     private func trimLoadedTabs(pressure: Bool = false) {
         let loaded = tabs.compactMap(\.workspace).filter { $0.count > 0 }
         let pressure = pressure || constrainedMemory
-        for w in loaded { w.thumbnails.constrain(pressure) }
-        if pressure { for w in loaded where w.id != selectedID { w.thumbnails.clear() } }
+        let share = max(1, memoryBudgetMB / (8 * max(1,loaded.count)))
+        for w in loaded {
+            w.thumbnails.constrain(pressure, shareMB: share)
+            if pressure && w.id != selectedID { w.releaseDisplayCaches() }
+        }
+        if coverPressure != pressure {
+            coverPressure = pressure
+            Task { await LibraryCoverLoader.shared.constrain(pressure) }
+        }
         var excess = loaded.count - (pressure ? 1 : maxLoadedTabs) - loaded.filter { $0.unloadWorker != nil }.count
         var bytes = loaded.reduce(0) { $0 + $1.estimatedResidentBytes }
         let budget = max(64, memoryBudgetMB) * 1024 * 1024
@@ -499,37 +507,10 @@ import UniformTypeIdentifiers
         NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser)
     }
 
-    // MARK: Notes
-
-    @discardableResult func newNote(format: TextDocumentFormat = .markdown) -> MarkdownNote {
-        let note = MarkdownNote(storage: storage, format: format)
-        note.focusNewEditor = true
-        note.showPreview = false
-        note.store = self; tabs.append(.note(note))
+    func attachTextTab(_ note: MarkdownNote) {
+        note.store = self
+        tabs.append(.note(note))
         select(note.id)
-        return note
-    }
-
-    func openNote(_ url: URL) {
-        if let existing = tabs.compactMap(\.note).first(where: { $0.fileURL?.standardizedFileURL == url.standardizedFileURL }) {
-            select(existing.id)
-            return
-        }
-        do {
-            let note = try MarkdownNote.open(url, storage: storage)
-            note.store = self; tabs.append(.note(note))
-            select(note.id)
-        } catch {
-            present(error)
-        }
-    }
-
-    func editMarkdownFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = TextImport.extensions.compactMap { UTType(filenameExtension: $0) }
-        panel.allowsMultipleSelection = true
-        guard panel.runModal() == .OK else { return }
-        panel.urls.forEach(openNote)
     }
 
     func present(_ error: Error) {
@@ -553,7 +534,7 @@ import UniformTypeIdentifiers
         await importLegacyReadingRecords()
         do { await journal.waitForMaintenance(); try await journal.flushForClose();await ReadingMirrorWriter053.shared.drain(); try await library.flushReflections() } catch { present(error); return false }
         for workspace in tabs.compactMap(\.workspace) { await workspace.unloadWorker?.value }
-        for workspace in tabs.compactMap(\.workspace) where workspace.count > 0 && (workspace.dirty || workspace.saving || workspace.hasPrivateReadingData) {
+        for workspace in tabs.compactMap(\.workspace) where workspace.count > 0 && (workspace.dirty || workspace.saving || workspace.captureInProgress || (!workspace.closePrepared && workspace.hasPrivateReadingData)) {
             if !(await workspace.finishPendingSave()) { select(workspace.id); return false }
         }
         // Saving a large PDF may yield to new journal and shelf edits.
@@ -580,7 +561,7 @@ import UniformTypeIdentifiers
                 Task { await pending.value; closingTabs.remove(id); close(id) }
                 return
             }
-            if !AppEnvironment.isTestRun, !completedCloseSave.contains(id), workspace.count > 0, workspace.dirty || workspace.saving || workspace.hasPrivateReadingData {
+            if !AppEnvironment.isTestRun, !completedCloseSave.contains(id), workspace.count > 0, workspace.dirty || workspace.saving || workspace.captureInProgress || (!workspace.closePrepared && workspace.hasPrivateReadingData) {
                 guard !closingTabs.contains(id) else { return }
                 closingTabs.insert(id)
                 Task {

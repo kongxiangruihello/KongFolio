@@ -397,42 +397,6 @@ import UniformTypeIdentifiers
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    // MARK: Per-page metadata
-
-    func alignMeta() {
-        if pageMeta.count < count { pageMeta += Array(repeating: PageMeta(), count: count - pageMeta.count) }
-        else if pageMeta.count > count { pageMeta.removeLast(pageMeta.count - count) }
-    }
-
-    func meta(_ index: Int) -> PageMeta { pageMeta.indices.contains(index) ? pageMeta[index] : PageMeta() }
-
-    func updateMeta(_ index: Int, _ change: (inout PageMeta) -> Void) {
-        alignMeta()
-        guard pageMeta.indices.contains(index) else { return }
-        change(&pageMeta[index])
-    }
-
-    var ocrOriginals: [Int: Data] {
-        get { metaDictionary(\.ocrOriginal) }
-        set { setMetaDictionary(\.ocrOriginal, newValue) }
-    }
-    var ocrRegions: [Int: [RecognizedLine]] {
-        get { metaDictionary(\.ocrRegions) }
-        set { setMetaDictionary(\.ocrRegions, newValue) }
-    }
-
-    private func metaDictionary<T>(_ key: KeyPath<PageMeta, T?>) -> [Int: T] {
-        var result: [Int: T] = [:]
-        for (index, meta) in pageMeta.enumerated() { if let value = meta[keyPath: key] { result[index] = value } }
-        return result
-    }
-
-    private func setMetaDictionary<T>(_ key: WritableKeyPath<PageMeta, T?>, _ values: [Int: T]) {
-        let needed = max(count, (values.keys.max() ?? -1) + 1)
-        if pageMeta.count < needed { pageMeta += Array(repeating: PageMeta(), count: needed - pageMeta.count) }
-        for index in pageMeta.indices { pageMeta[index][keyPath: key] = values[index] }
-    }
-
     // MARK: Snapshots and recovery
 
     func pdfData() throws -> Data {
@@ -544,10 +508,14 @@ import UniformTypeIdentifiers
         }
     }
 
-    func discardSavedRecovery() {
+    func cancelScheduledRecovery() {
         autoTask?.cancel()
         autoTask = nil
         recoverySequence += 1
+    }
+
+    func discardSavedRecovery() {
+        cancelScheduledRecovery()
         writer.discard(recoveryURL)
     }
 
@@ -574,9 +542,17 @@ import UniformTypeIdentifiers
             guard let self, !Task.isCancelled else { return }
             if self.drawingInProgress { self.scheduleRecovery(); return }
             do {
+                if self.canSaveCompanionOnly, !self.busy, !self.saving, !self.captureInProgress,
+                   !self.saveConflict, self.placingSignature == nil, !self.closingInProgress {
+                    // Persist only the sidecar on a metadata edit. Keep the complete recovery
+                    // path available if the source has moved or companion storage fails.
+                    if await self.saveInBackground(includePrivateData: true) { return }
+                    guard !Task.isCancelled, self.recoverySequence == generation else { return }
+                }
                 let version = self.revision
                 let archive = try await self.snapshotForBackgroundSave()
-                guard self.revision == version, !Task.isCancelled else { self.scheduleRecovery(); return }
+                guard !Task.isCancelled, self.recoverySequence == generation else { return }
+                guard self.revision == version else { self.scheduleRecovery(); return }
                 let legacy = self.legacyRecoveryURL
                 self.writer.write(archive, to: self.recoveryURL, generation: generation) { [weak self] error in
                     if error == nil { try? FileManager.default.removeItem(at: legacy) }
@@ -659,7 +635,10 @@ import UniformTypeIdentifiers
 
     func thumbnailKey(_ index: Int) -> String { "\(layoutRevision)-\(index)-\(pageVersions[index] ?? 0)" }
 
-    /// Cached page rendering for the image canvas and OCR review, so view updates don't re-render the page.
+    func releaseDisplayCaches() {
+        displayCache = nil
+        thumbnails.clear()
+    }
     func pageDisplayImage(maxDimension: CGFloat) -> NSImage? {
         guard let page else { return nil }
         let key = "\(thumbnailKey(selection))-\(Int(maxDimension))"
@@ -948,7 +927,7 @@ import UniformTypeIdentifiers
                 try baseline(for: sourceURL).verify(sourceURL)
                 try ReadingDocumentStore.write(snapshot(), source: sourceURL, storage: storage)
             }
-            if closePrepared && !AppEnvironment.isTestRun { writer.discard(recoveryURL) }
+            if closePrepared { writer.discard(recoveryURL) }
             else { try writer.flush(nil, to: recoveryURL) }
             try? FileManager.default.removeItem(at: legacyRecoveryURL)
         } catch {
@@ -1182,276 +1161,6 @@ import UniformTypeIdentifiers
         } }
     }
 
-    // MARK: Pages
-
-    func selectPage(_ index: Int, modifiers: NSEvent.ModifierFlags = [], readingReference: Bool = false, rangeAnchor: Int? = nil) {
-        guard index >= 0, index < count else { return }
-        if showsPageThumbnails, !readingReference, index == selection, selectedPages == [index],
-           modifiers.intersection([.shift, .command]).isEmpty { return }
-        if readingReference { beginReadingReference() }
-        else { browsingReadingReference = false }
-        if modifiers.contains(.shift) {
-            let anchor = rangeAnchor ?? selection
-            selectedPages = Set(min(anchor, index)...max(anchor, index))
-        } else if modifiers.contains(.command) {
-            if selectedPages.contains(index) && selectedPages.count > 1 { selectedPages.remove(index) } else { selectedPages.insert(index) }
-        } else {
-            selectedPages = [index]
-        }
-        readingPoint = nil
-        navigationToken = UUID()
-        selection = index
-        if showsPageThumbnails { scheduleReadingRecord() }
-        else { saveReadingRecord(capture: false) }
-        selectedAnnotation = nil
-        schedulePositionRecovery()
-    }
-
-    func selectRange() {
-        report {
-            readingPoint = nil
-            navigationToken = UUID()
-            selectedPages = Set(try PageRange.parse(rangeText, count: count))
-            selection = effectivePages.first ?? 0
-            scheduleRecovery()
-        }
-    }
-
-    /// Rebuilds the document in a new page order. All per-page state follows through one remap.
-    func rebuild(order: [Int], selected: Set<Int>) {
-        if let path=readingJournalPath { store?.journal.remapSources053(path:path,order:order) }
-        alignMeta()
-        let oldSignatures = signatureEditArchives
-        let oldMeta = pageMeta, oldBookmarks = bookmarks, oldOutline = outlineEntries
-        bookmarks = []
-        outlineEntries = []
-        for (index, old) in order.enumerated() {
-            bookmarks += oldBookmarks.filter { $0.page == old }.map { var b = $0; b.id = UUID(); b.page = index; return b }
-            outlineEntries += oldOutline.filter { $0.page == old }.map { var e = $0; e.id = UUID(); e.page = index; return e }
-        }
-        readingPoint = nil
-        navigationToken = UUID()
-        if isMakingPDF {
-            arrangeMakingPages(order)
-        } else {
-            document = DocumentServices.subset(document, indexes: order)
-        }
-        var remappedSignatures: [Int: SignatureEditArchive] = [:]
-        for (index, old) in order.enumerated() { remappedSignatures[index] = oldSignatures[old] }
-        restoreSignatureEdits(remappedSignatures)
-        pageMeta = order.map { oldMeta.indices.contains($0) ? oldMeta[$0] : PageMeta() }
-        ReadingServices.applyOutline(outlineEntries, to: document)
-        selectedPages = selected
-        selection = selected.sorted().first ?? 0
-        changed()
-        status = "页面操作完成，共 \(count) 页"
-    }
-
-    private func arrangeMakingPages(_ order: [Int]) {
-        var seen: Set<Int> = []
-        var originals: [Int] = []
-        var duplicatePositions: [(target: Int, index: Int)] = []
-        for (target, index) in order.enumerated() {
-            if seen.insert(index).inserted { originals.append(index) }
-            else { duplicatePositions.append((target, index)) }
-        }
-        guard !duplicatePositions.isEmpty else { arrangeLivePages(originals); return }
-        guard let data = cachedPDF, let source = PDFDocument(data: data) else {
-            document = DocumentServices.subset(document, indexes: order)
-            return
-        }
-        // Detached pages from the serialized checkpoint retain the fonts used by newly written text.
-        let copies = duplicatePositions.compactMap { target, index in
-            source.page(at: index).map { (target, $0) }
-        }
-        guard copies.count == duplicatePositions.count else {
-            document = DocumentServices.subset(document, indexes: order)
-            return
-        }
-        arrangeLivePages(originals)
-        for (target, page) in copies {
-            source.removePage(at: source.index(for: page))
-            document.insert(page, at: target)
-        }
-    }
-
-    private func arrangeLivePages(_ order: [Int]) {
-        let retained = Set(order)
-        var indices = Array(0..<count)
-        for index in indices.reversed() where !retained.contains(index) {
-            document.removePage(at: index)
-            indices.remove(at: index)
-        }
-        for (target, index) in order.enumerated() {
-            guard let source = indices.firstIndex(of: index), source != target,
-                  let page = document.page(at: source) else { continue }
-            // PDFKit cannot exchange a page with a newly inserted blank page on every macOS version.
-            document.removePage(at: source)
-            document.insert(page, at: target)
-            indices.remove(at: source)
-            indices.insert(index, at: target)
-        }
-    }
-
-    func move(_ delta: Int) {
-        guard !readingLocked else { status = "请先切换到编辑模式";return }
-        let selected = Set(effectivePages)
-        guard !selected.isEmpty, (delta < 0 ? selected.min()! > 0 : selected.max()! < count - 1) else { return }
-        var order = Array(0..<count)
-        for index in (delta < 0 ? effectivePages : effectivePages.reversed()) { order.swapAt(index, index + delta) }
-        checkpoint()
-        rebuild(order: order, selected: Set(selected.map { $0 + delta }))
-    }
-
-    @discardableResult func movePages(_ pages: [Int], before target: Int) -> Bool {
-        guard !readingLocked, !busy, placingSignature == nil else { return false }
-        let moving = pages.sorted()
-        let chosen = Set(moving)
-        let original = Array(0..<count)
-        guard (0...count).contains(target), !moving.isEmpty, chosen.count == moving.count,
-              moving.allSatisfy({ (0..<count).contains($0) }) else { return false }
-        var order = original.filter { !chosen.contains($0) }
-        let insertion = target - moving.prefix(while: { $0 < target }).count
-        order.insert(contentsOf: moving, at: insertion)
-        guard order != original else { return false }
-        checkpoint()
-        rebuild(order: order, selected: Set(insertion..<(insertion + moving.count)))
-        return true
-    }
-
-    func duplicatePages() {
-        guard !readingLocked else { status = "请先切换到编辑模式";return }
-        guard count > 0 else { return }
-        let chosen = effectivePages
-        let at = (chosen.last ?? selection) + 1
-        var order = Array(0..<count)
-        order.insert(contentsOf: chosen, at: at)
-        checkpoint()
-        rebuild(order: order, selected: Set(at..<(at + chosen.count)))
-    }
-
-    func remove() {
-        guard !readingLocked else { status = "请先切换到编辑模式";return }
-        let chosen = Set(effectivePages)
-        guard chosen.count < count else { error = "文档至少保留一页。"; return }
-        let next = min(chosen.min() ?? 0, count - chosen.count - 1)
-        checkpoint()
-        rebuild(order: (0..<count).filter { !chosen.contains($0) }, selected: [next])
-    }
-
-    func rotate() {
-        guard !readingLocked else { status = "请先切换到编辑模式";return }
-        guard count > 0 else { return }
-        checkpoint()
-        for i in effectivePages {
-            updateMeta(i) { meta in
-                if let data = meta.ocrOriginal, let source = PDFDocument(data: data), let page = source.page(at: 0) {
-                    page.rotation = (page.rotation + 90) % 360
-                    meta.ocrOriginal = source.dataRepresentation()
-                }
-                meta.ocrRegions = meta.ocrRegions?.map { line in
-                    var rotated = line
-                    rotated.box = CGRect(x: line.box.minY, y: 1 - line.box.maxX, width: line.box.height, height: line.box.width)
-                    return rotated
-                }
-            }
-            if let page = document.page(at: i) { page.rotation = (page.rotation + 90) % 360 }
-        }
-        changed()
-    }
-
-    // MARK: Export entry points
-
-    func saveURL(type: UTType, suffix: String, name: String? = nil) -> URL? {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [type]
-        panel.nameFieldStringValue = (name ?? title) + "." + suffix
-        return panel.runModal() == .OK ? panel.url : nil
-    }
-
-    func checkDraftsForExport() -> Bool {
-        // Whatever is exported, hidden annotation types come back first: a layer is only a view setting.
-        showAllLayers()
-        return true
-    }
-
-    func exportPDF(currentOnly: Bool = false) { openExport(format: .pdf, scope: currentOnly ? .selected : .all) }
-
-    func exportText(markdown: Bool) {
-        guard checkDraftsForExport() else { return }
-        let text = (0..<count).map { index in
-            // Vertical pages read from their recognition record (right-to-left columns); others from the text layer.
-            let body = ReplacementRules.apply(applyReplacements ? ReplacementRules.parse(replacementText) : [],
-                to: OrderedText.verticalColumns(meta(index).ocrRegions ?? []).map { $0.map { ReadingServices.repairIdeographs($0) }.joined() }
-                    ?? ReadingServices.repairIdeographs(document.page(at: index)?.string ?? ""))
-            return (markdown ? "## 第 \(index + 1) 页\n\n" : "") + body
-        }.joined(separator: "\n\n")
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { error = "未发现文本，请先运行 OCR。"; return }
-        guard let url = saveURL(type: markdown ? (UTType(filenameExtension: "md") ?? .plainText) : .plainText, suffix: markdown ? "md" : "txt") else { return }
-        report { try text.write(to: url, atomically: true, encoding: .utf8); status = "已导出文本" }
-    }
-
-    // MARK: Annotations
-
-    func find() { startSearch() }
-
-    /// Marks the selected text with the chosen style and color, attaching the note text.
-    func highlight() {
-        guard pdfView?.currentSelection != nil else { error = "请先在 PDF 中选中文字。扫描页需先 OCR。"; return }
-        mark(style: markupStyle, color: markupColor, note: note)
-    }
-
-    /// Marks the current selection (floating toolbar, menu, shortcuts) and clears the selection.
-    /// With `annotate`, the new mark is selected so its note can be typed in the inspector.
-    @discardableResult
-    func mark(style: MarkupStyle, color: MarkupColor, note text: String = "", annotate: Bool = false) -> [PDFAnnotation] {
-        guard !readingLocked else { status = "请先切换到编辑模式";return [] }
-        guard let selected = pdfView?.currentSelection, !(selected.string ?? "").isEmpty else { error = "请先在 PDF 中选中文字。扫描页需先 OCR。"; return [] }
-        let added = addMarkup(selected, style: style, color: color, note: text)
-        recordAnnotationsAdded(added)
-        pdfView?.clearSelection()
-        if annotate, let first = added.first {
-            selectAnnotation(first)
-            status = "已标记，可在右侧输入批注"
-        }
-        return added
-    }
-
-    func addMarkup(_ selected: PDFSelection, style: MarkupStyle, color: MarkupColor, note text: String) -> [PDFAnnotation] {
-        var added: [PDFAnnotation] = []
-        for line in selected.selectionsByLine() {
-            for page in line.pages {
-                guard page.document === document else { continue }
-                let annotation = PDFAnnotation(bounds: line.bounds(for: page), forType: style.subtype, withProperties: nil)
-                annotation.color = style == .highlight ? color.nsColor.withAlphaComponent(0.4) : color.nsColor
-                annotation.contents = text
-                annotation.setValue(line.string ?? "", forAnnotationKey: ReadingServices.quoteKey)
-                page.addAnnotation(annotation)
-                added.append(annotation)
-            }
-        }
-        return added
-    }
-
-    func compare() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.pdf]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        report { comparison = try DocumentServices.load(url) }
-    }
-
-    func quick(_ item: QuickTool) {
-        guard !readingLocked else { status = "请先切换到编辑模式";return }
-        showTools = false
-        switch item {
-        case .merge: open(insert: count > 0)
-        case .compress: compress()
-        case .ocr: ocr()
-        case .ocrCorrection: DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.showOCRBatchCorrection = true }
-        case .sign: beginHandwrittenSignature()
-        case .compare: compare()
-        }
-    }
 }
 
 enum QuickTool: String, CaseIterable, Identifiable {

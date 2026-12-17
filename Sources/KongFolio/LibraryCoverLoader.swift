@@ -8,6 +8,11 @@ actor LibraryCoverLoader {
     private let cache = NSCache<NSString,NSData>()
     private(set) var renderCount = 0
     init() { cache.countLimit = 160; cache.totalCostLimit = 12*1024*1024 }
+    func constrain(_ pressure: Bool) {
+        cache.totalCostLimit = (pressure ? 3 : 12) * 1024 * 1024
+        cache.countLimit = pressure ? 32 : 160
+        if pressure { cache.removeAllObjects() }
+    }
     static func mayReadCover(ubiquitous: Bool, status: URLUbiquitousItemDownloadingStatus?, dataless: Bool) -> Bool {
         !dataless && (!ubiquitous || status == .current || status == .downloaded)
     }

@@ -63,15 +63,16 @@ struct ResearchBackup: Codable {
                     try Task.checkCancellation()
                     let value = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
                     guard value.isRegularFile == true, value.isSymbolicLink != true else { continue }
-                    let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
                     let canonical = url.standardizedFileURL.path
                     guard canonical.hasPrefix(base.path + "/") else { throw FolioError(message: "备份枚举路径不属于资料目录") }
                     if folder=="ReadingJournal" {
                         let relative=String(canonical.dropFirst(base.path.count+1))
+                        if relative.hasPrefix("Backups/") && (url.pathExtension == "summary" || url.lastPathComponent == "writer053.lock") { continue }
                         // Portable backups materialize the committed journal. The generation pointer,
                         // transactions and disposable search index are local implementation details.
                         guard relative.hasPrefix("Assets/") || relative.hasPrefix("Backups/") || relative.hasPrefix("History053/") || relative=="catalog.previous.json" else { continue }
                     }
+                    let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
                     companions.append(Asset(path: folder + "/" + canonical.dropFirst(base.path.count + 1), bytes: bytes, digest: OCRPageCache.digest(bytes)))
                 }
             }

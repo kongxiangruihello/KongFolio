@@ -55,7 +55,7 @@ enum DocumentSavePipeline {
         archive.fileBaseline = baseline
         var companionError: Error?, historyError: Error?
         if !project {
-            do { try ReadingDocumentStore.write(archive, source: request.target, storage: request.storage)
+            do { try ReadingDocumentStore.write(archive, source: request.target, storage: request.storage, verifiedDigest: baseline.digest)
                  try SignaturePersistence.write(archive.signatureEdits ?? [:], pdf: request.target, storage: request.storage) }
             catch { companionError = error }
         }
@@ -128,6 +128,7 @@ extension Workspace {
     /// A close must include edits made while an earlier save was in flight.
     func finishPendingSave() async -> Bool {
         if canDiscardEmptyCreation { return discardWork() }
+        if !dirty && !saving && closePrepared && !captureInProgress { return true }
         closingInProgress = true
         defer { closingInProgress = false }
         directSaveTask?.cancel()
@@ -168,6 +169,7 @@ extension Workspace {
         let full = base == nil || incrementalPages.isEmpty
         var replacements: [(Int,Data)] = []
         savePhase = full ? "准备完整快照" : "准备修改页快照"; saveProgress = 0
+        var lastYield = ProcessInfo.processInfo.systemUptime
         for (offset,index) in indexes.enumerated() {
             try Task.checkCancellation()
             guard revision == version, !drawingInProgress, (0..<count).contains(index) else { throw SnapshotOutdated() }
@@ -178,8 +180,11 @@ extension Workspace {
             catch { if !hidden.isEmpty { hiddenKinds = hidden; applyLayers() }; throw error }
             if !hidden.isEmpty { hiddenKinds = hidden; applyLayers() }
             saveProgress = Double(offset+1)/Double(indexes.count)
-            // Sleep yields the main run loop, including mouse and window events, even for a single very large book.
-            try await Task.sleep(nanoseconds: 1_000_000)
+            // Yield every few pages, or sooner when rendering one page consumes the frame budget.
+            if offset % 4 == 0 || ProcessInfo.processInfo.systemUptime - lastYield >= 0.006 {
+                try await Task.sleep(nanoseconds: 1_000_000)
+                lastYield = ProcessInfo.processInfo.systemUptime
+            }
         }
         guard revision == version else { throw SnapshotOutdated() }
         var captured = makeArchive(pdf: base ?? Data())

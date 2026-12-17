@@ -161,6 +161,7 @@ actor ReadingJournalWriter {
             } catch { backupError = error.localizedDescription }
         }
         try ReadingDeltaStorage.locked(folder) {
+            try ReadingCatalogMigration.prepareIfNeeded(folder)
             if incremental, let cache = incrementalCache, cache.generation != folder.lastPathComponent {
                 try ReadingUpgradeReceipt053.ensure(folder)
                 incrementalCache = try ReadingDeltaStorage.append(state,folder:folder,cached:cache)
@@ -208,7 +209,7 @@ actor ReadingJournalWriter {
     init(storage:URL) {
         folder = storage.appendingPathComponent("ReadingJournal",isDirectory:true)
         let file = folder.appendingPathComponent("catalog.json")
-        guard FileManager.default.fileExists(atPath:file.path) || FileManager.default.fileExists(atPath:folder.appendingPathComponent("head053.json").path) else { return }
+        guard FileManager.default.fileExists(atPath:file.path) || FileManager.default.fileExists(atPath:folder.appendingPathComponent("head053.json").path) || FileManager.default.fileExists(atPath:folder.appendingPathComponent("head053.previous.json").path) else { return }
         do {
             let loaded = try ReadingDeltaStorage.read(folder)
             state = loaded.state

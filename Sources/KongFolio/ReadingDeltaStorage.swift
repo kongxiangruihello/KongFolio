@@ -37,7 +37,12 @@ enum ReadingDeltaStorage {
     }
     static func active(_ folder:URL)throws->URL {
         let head=folder.appendingPathComponent("head053.json")
-        guard FileManager.default.fileExists(atPath:head.path) else { return folder }
+        guard FileManager.default.fileExists(atPath:head.path) else {
+            if FileManager.default.fileExists(atPath: folder.appendingPathComponent("head053.previous.json").path) {
+                throw JournalFailure.incomplete
+            }
+            return folder
+        }
         let name=try JSONDecoder().decode(Head.self,from:Data(contentsOf:head)).generation
         guard UUID(uuidString:name) != nil else { throw FolioError(message:"阅读记录快照编号无效") }
         return folder.appendingPathComponent("Generations053").appendingPathComponent(name)
