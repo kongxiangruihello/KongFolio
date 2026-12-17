@@ -13,7 +13,7 @@ struct ReadingSidebar: View {
         VStack(alignment: .leading, spacing: 12) {
             switch searchOnly ? .search : workspace.sidebarTab {
             case .outline: outline
-            case .bookmarks: bookmarks
+            case .bookmarks: BookmarkSidebar(workspace:workspace).id(workspace.id)
             case .search: searchResults
             case .notes, .pages: notes
             }
@@ -87,31 +87,6 @@ struct ReadingSidebar: View {
                     }
                 }
                 .padding(8)
-            }
-        }
-    }
-
-    private var bookmarks: some View {
-        Group {
-            VStack(spacing: 8) {
-                TextField("书签名称（可选）", text: $workspace.bookmarkName)
-                Button("添加当前页") { workspace.addBookmark() }.disabled(workspace.count == 0)
-            }
-            .padding(.horizontal, 10)
-            List {
-                ForEach(workspace.bookmarks) { bookmark in
-                    HStack {
-                        Button { workspace.selectPage(bookmark.page) } label: {
-                            VStack(alignment: .leading) {
-                                Text(bookmark.label)
-                                Text(pageText(bookmark.page)).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        Spacer()
-                        Button { workspace.deleteBookmark(bookmark.id) } label: { AppIcon("trash") }.buttonStyle(.plain)
-                    }
-                }
             }
         }
     }

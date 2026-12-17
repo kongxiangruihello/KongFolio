@@ -379,8 +379,8 @@ import UniformTypeIdentifiers
     var canRestoreFromFile: Bool { !dirty && (projectURL != nil || (sourceURL != nil && !hasPrivateReadingData)) }
     /// A loaded tab that can be dropped from memory and read again later without losing anything.
     var canUnload: Bool { count > 0 && !busy && !saving && !captureInProgress && !preparingSnapshot && !closingInProgress && unloadWorker == nil && !drawingInProgress && placingSignature == nil && !dirty && (historySource != nil || (canRestoreFromFile && history.isEmpty && future.isEmpty)) }
-    var canUndo: Bool { !history.isEmpty }
-    var canRedo: Bool { !future.isEmpty }
+    var canUndo: Bool { history.last.map { $0.isBookmark ? canEditBookmarks : !readingLocked } ?? false }
+    var canRedo: Bool { future.last.map { $0.isBookmark ? canEditBookmarks : !readingLocked } ?? false }
     var canRetry: Bool { lastJob != nil && !busy }
     var currentAnnotations: [PDFAnnotation] { page.map(Workspace.visibleAnnotations) ?? [] }
 
@@ -528,6 +528,9 @@ import UniformTypeIdentifiers
     }
 
     func schedulePositionRecovery() {
+        // PDF reading position has its own progress record. A scroll during a
+        // verified companion write must not invalidate the metadata snapshot.
+        if canSaveCompanionOnly && (saving || captureInProgress) { return }
         if projectURL != nil || dirty || !closePrepared { scheduleRecovery() }
     }
 

@@ -311,12 +311,6 @@ enum ReadingServices {
     }
 }
 extension Workspace {
-    func addBookmark() {
-        guard count > 0 else { return }; checkpoint()
-        bookmarks.append(PageBookmark(page: selection, label: bookmarkName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "第 \(selection + 1) 页" : bookmarkName))
-        bookmarkName = ""; edited(pdfChanged: false); sidebarTab = .bookmarks
-    }
-    func deleteBookmark(_ id: UUID) { checkpoint(); bookmarks.removeAll { $0.id == id }; edited(pdfChanged: false) }
     func openOutline(_ entry: OutlineEntry) { selectPage(entry.page); readingPoint = entry.point; navigationToken = UUID() }
     func captureReadingPosition(scheduleSave: Bool = true, scheduleRecovery: Bool = true) {
         guard !showsPageThumbnails, let view = pdfView, view.document === document,

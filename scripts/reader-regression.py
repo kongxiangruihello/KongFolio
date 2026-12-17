@@ -56,6 +56,12 @@ for mode in ('read','bookmark','settled','reopen','native'):
         sys.exit('Expected 20 close measurements for ' + mode)
     results['repeat_' + mode + '_median'] = statistics.median(durations)
     results['repeat_' + mode + '_p95'] = sorted(durations)[18]
+edits = re.findall(r'^KFBookmarkEdit trial=(\d+) elapsed_ms=(\d+)', log, re.M)
+if sorted(int(n) for n, _ in edits) != list(range(1,21)):
+    sys.exit('Missing or duplicate bookmark history trial')
+times = sorted(int(ms) for _,ms in edits)
+results['bookmark_edit_median'] = statistics.median(times)
+results['bookmark_edit_p95'] = times[18]
 lines = ['### Reader performance · ' + osname, '', '| Metric | Reference ' + reference['version'] + ' | Current |', '|---|---:|---:|']
 failures = []
 for key, value in results.items():

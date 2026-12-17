@@ -49,6 +49,12 @@ struct PendingAnnotationEdit {
 enum UndoEntry {
     case snapshot(ProjectArchive)
     case annotations([AnnotationChange])
+    case bookmark(BookmarkChange)
+
+    var isBookmark: Bool {
+        if case .bookmark = self { return true }
+        return false
+    }
 
     var snapshotBytes: Int {
         guard case .snapshot(let archive) = self else { return 0 }
@@ -143,9 +149,12 @@ extension Workspace {
     }
 
     func undo() {
-        guard !readingLocked else { return }
-        guard let entry = history.last else { return }
+        guard let entry = history.last, !readingLocked || entry.isBookmark else { return }
         switch entry {
+        case .bookmark(let change):
+            guard replayBookmark(change, undo:true) else { return }
+            history.removeLast()
+            future.append(entry)
         case .snapshot(let archive):
             guard let current = snapshotForHistory("撤销") else { return }
             history.removeLast()
@@ -159,9 +168,12 @@ extension Workspace {
     }
 
     func redo() {
-        guard !readingLocked else { return }
-        guard let entry = future.last else { return }
+        guard let entry = future.last, !readingLocked || entry.isBookmark else { return }
         switch entry {
+        case .bookmark(let change):
+            guard replayBookmark(change, undo:false) else { return }
+            future.removeLast()
+            history.append(entry)
         case .snapshot(let archive):
             guard let current = snapshotForHistory("重做") else { return }
             future.removeLast()

@@ -28,8 +28,13 @@ enum TabMemoryStore {
     struct Entry: Codable {
         let snapshot: ProjectArchive?
         let changes: [Change]?
+        private(set) var bookmark: BookmarkChange?
         init(_ entry: UndoEntry) throws {
             switch entry {
+            case .bookmark(let value):
+                snapshot = nil
+                changes = nil
+                bookmark = value
             case .snapshot(let archive): snapshot = archive; changes = nil
             case .annotations(let items):
                 snapshot = nil
@@ -37,6 +42,7 @@ enum TabMemoryStore {
             }
         }
         func restore() throws -> UndoEntry {
+            if let bookmark { return .bookmark(bookmark) }
             if let snapshot { try snapshot.validate(); return .snapshot(snapshot) }
             guard let changes else { throw FolioError(message: "撤销缓存无效") }
             return .annotations(try changes.map { change in

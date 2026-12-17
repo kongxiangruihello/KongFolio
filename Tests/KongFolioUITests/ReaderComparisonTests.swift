@@ -49,6 +49,23 @@ final class ReaderComparisonTests: XCTestCase {
                     if mode == "reopen" {
                         XCTAssertEqual(w.bookmarks.first?.page,pages-1)
                         XCTAssertEqual(w.bookmarks.map(\.label),["bookmark","settled"])
+
+                        let previous = w.bookmarks
+                        let original = w.document
+                        let startEdit = ReaderCloseSample.now()
+                        let first = try XCTUnwrap(previous.first)
+                        XCTAssertTrue(w.renameBookmark(first,to:"校订"))
+                        w.undo()
+                        w.redo()
+                        w.undo()
+                        XCTAssertEqual(w.bookmarks,previous)
+                        XCTAssertTrue(w.document === original)
+                        XCTAssertTrue(w.canSaveCompanionOnly)
+                        XCTAssertTrue(w.history.allSatisfy { $0.isBookmark })
+                        let editMS = ReaderCloseSample.ms(startEdit)
+                        print("KFBookmarkEdit trial=\(trial) elapsed_ms=\(editMS)")
+                        let prepared = await w.finishPendingSave()
+                        XCTAssertTrue(prepared)
                         w.search = "经学";w.startSearch()
                     }
                     let close = ProcessInfo.processInfo.systemUptime
