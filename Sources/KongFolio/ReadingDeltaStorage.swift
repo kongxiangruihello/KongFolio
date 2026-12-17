@@ -4,7 +4,13 @@ import Darwin
 /// The legacy catalog is a compatible checkpoint. Automatic saves append verified, atomic deltas.
 /// An interrupted append cannot invalidate the preceding committed transaction.
 enum ReadingDeltaStorage {
-    struct Head:Codable { var generation:String;var digest:String }
+    struct Head: Codable {
+        var generation: String
+        var digest: String
+        // Old generations have no receipt. Upgrade at the next successful write.
+        var sequence: Int? = nil
+        var tail: String? = nil
+    }
     struct Envelope:Codable { var payload:Data;var checksum:String }
     struct Delta:Codable {
         var sequence:Int
@@ -54,7 +60,13 @@ enum ReadingDeltaStorage {
         try state.validate()
         var digest=OCRPageCache.digest(bytes),sequence=0
         let directory=base.appendingPathComponent("Transactions")
-        let files=(try? fm.contentsOfDirectory(at:directory,includingPropertiesForKeys:nil))?.filter{$0.pathExtension=="json"}.sorted{$0.lastPathComponent<$1.lastPathComponent} ?? []
+        let files: [URL]
+        do {
+            files = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        } catch let failure as CocoaError where failure.code == .fileReadNoSuchFile || failure.code == .fileNoSuchFile {
+            files = []
+        }
         for file in files {
             let data=try Data(contentsOf:file),envelope=try JSONDecoder().decode(Envelope.self,from:data)
             guard envelope.checksum==OCRPageCache.digest(envelope.payload) else { throw FolioError(message:"阅读记录增量校验失败，原文件已保留") }
@@ -64,13 +76,21 @@ enum ReadingDeltaStorage {
             guard delta.parent==digest else { throw FolioError(message:"阅读记录增量链不完整，原文件已保留，请从完整快照恢复") }
             try apply(delta,to:&state);try state.validate();sequence=delta.sequence;digest=OCRPageCache.digest(data)
         }
+        if base != folder {
+            let receipt = try JSONDecoder().decode(Head.self, from: Data(contentsOf: folder.appendingPathComponent("head053.json")))
+            guard receipt.generation == base.lastPathComponent else { throw JournalFailure.stale }
+            if receipt.sequence != nil || receipt.tail != nil {
+                guard receipt.sequence == sequence, receipt.tail == digest else { throw JournalFailure.incomplete }
+            }
+        }
         return Loaded(state:state,sequence:sequence,digest:digest,generation:base.lastPathComponent)
     }
     static func apply(_ d:Delta,to s:inout ReadingJournalState) throws {
+        let removedR = Set(d.removedRecords), removedE = Set(d.removedEssays)
         let r=Dictionary(uniqueKeysWithValues:d.records.map{($0.id,$0)}),e=Dictionary(uniqueKeysWithValues:d.essays.map{($0.id,$0)})
         let oldR=Set(s.records.map(\.id)),oldE=Set(s.essays.map(\.id))
-        s.records=s.records.filter{!d.removedRecords.contains($0.id)}.map{r[$0.id] ?? $0}+d.records.filter{!oldR.contains($0.id)}
-        s.essays=s.essays.filter{!d.removedEssays.contains($0.id)}.map{e[$0.id] ?? $0}+d.essays.filter{!oldE.contains($0.id)}
+        s.records=s.records.filter{!removedR.contains($0.id)}.map{r[$0.id] ?? $0}+d.records.filter{!oldR.contains($0.id)}
+        s.essays=s.essays.filter{!removedE.contains($0.id)}.map{e[$0.id] ?? $0}+d.essays.filter{!oldE.contains($0.id)}
         if let order=d.recordOrder { guard Set(order)==Set(s.records.map(\.id)),Set(order).count==order.count else { throw FolioError(message:"记录顺序无效") };let values=Dictionary(uniqueKeysWithValues:s.records.map{($0.id,$0)});s.records=order.compactMap{values[$0]} }
         if let order=d.essayOrder { guard Set(order)==Set(s.essays.map(\.id)),Set(order).count==order.count else { throw FolioError(message:"笔记顺序无效") };let values=Dictionary(uniqueKeysWithValues:s.essays.map{($0.id,$0)});s.essays=order.compactMap{values[$0]} }
         s.currentEssay=d.currentEssay
@@ -78,20 +98,40 @@ enum ReadingDeltaStorage {
     }
     static func append(_ state:ReadingJournalState,folder:URL,cached:Loaded? = nil) throws -> Loaded {
         let fm=FileManager.default,base=try active(folder),file=base.appendingPathComponent("catalog.json")
-        if !fm.fileExists(atPath:file.path) { try checkpoint(state,folder:folder);return try read(folder) }
+        try state.validate()
+        if let cached { try verifyCurrent(cached, folder: folder) }
+        if !fm.fileExists(atPath:file.path) {
+            guard base == folder, cached == nil else { throw JournalFailure.incomplete }
+            try checkpoint(state,folder:folder)
+            return try read(folder)
+        }
         if let cached,cached.generation != base.lastPathComponent { throw FolioError(message:"阅读资料已由另一个窗口或进程更新，请先保留当前版本") }
         let loaded=try cached ?? read(folder),old=loaded.state
         guard old != state else { return loaded }
-        let oldR=Dictionary(uniqueKeysWithValues:old.records.map{($0.id,$0)}),oldE=Dictionary(uniqueKeysWithValues:old.essays.map{($0.id,$0)})
-        let records=state.records.filter{oldR[$0.id] != $0},essays=state.essays.filter{oldE[$0.id] != $0}
-        let newR=Set(state.records.map(\.id)),newE=Set(state.essays.map(\.id))
-        let d=Delta(sequence:loaded.sequence+1,parent:loaded.digest,records:records,essays:essays,removedRecords:old.records.map(\.id).filter{!newR.contains($0)},removedEssays:old.essays.map(\.id).filter{!newE.contains($0)},recordOrder:old.records.map(\.id)==state.records.map(\.id) ? nil:state.records.map(\.id),essayOrder:old.essays.map(\.id)==state.essays.map(\.id) ? nil:state.essays.map(\.id),currentEssay:state.currentEssay,lastNotes:state.lastNotes.filter{old.lastNotes[$0.key] != $0.value},deletedNotes:old.lastNotes.keys.filter{state.lastNotes[$0]==nil},date:Date())
+        let recordChanges = changes(old.records, state.records)
+        let essayChanges = changes(old.essays, state.essays)
+        let records = recordChanges.changed, essays = essayChanges.changed
+        let d=Delta(sequence:loaded.sequence+1,parent:loaded.digest,records:records,essays:essays,removedRecords:recordChanges.removed,removedEssays:essayChanges.removed,recordOrder:recordChanges.order,essayOrder:essayChanges.order,currentEssay:state.currentEssay,lastNotes:state.lastNotes.filter{old.lastNotes[$0.key] != $0.value},deletedNotes:old.lastNotes.keys.filter{state.lastNotes[$0]==nil},date:Date())
         try ReadingRecordHistory.store(changed:records,essays:essays,previous:old,folder:folder)
         let directory=base.appendingPathComponent("Transactions");try fm.createDirectory(at:directory,withIntermediateDirectories:true)
         let payload=try JSONEncoder().encode(d),data=try JSONEncoder().encode(Envelope(payload:payload,checksum:OCRPageCache.digest(payload))),target=directory.appendingPathComponent(String(format:"%012d",d.sequence)+".json")
         guard !fm.fileExists(atPath:target.path) else { throw FolioError(message:"另一个进程已保存阅读记录，请先备份当前内容") }
         try data.write(to:target,options:.atomic)
-        guard try Data(contentsOf:target)==data else { throw FolioError(message:"增量记录保存后核验失败") }
+        do {
+            guard try Data(contentsOf:target) == data else { throw JournalFailure.incomplete }
+            if base != folder {
+                let pointer = folder.appendingPathComponent("head053.json")
+                var head = try JSONDecoder().decode(Head.self, from: Data(contentsOf: pointer))
+                guard head.generation == loaded.generation else { throw JournalFailure.stale }
+                head.sequence = d.sequence
+                head.tail = OCRPageCache.digest(data)
+                try JSONEncoder().encode(head).write(to: pointer, options: .atomic)
+            }
+        } catch {
+            // No receipt was published. Leave the last committed chain intact.
+            try? fm.removeItem(at: target)
+            throw error
+        }
         if d.sequence>=256 { try checkpoint(state,folder:folder);return try read(folder) }
         return Loaded(state:state,sequence:d.sequence,digest:OCRPageCache.digest(data),generation:base.lastPathComponent)
     }
@@ -107,7 +147,7 @@ enum ReadingDeltaStorage {
         // Commit one small pointer only after the entire new generation is durable. Old generations
         // remain valid during every intermediate step, including process interruption.
         if fm.fileExists(atPath:head.path) { try Data(contentsOf:head).write(to:folder.appendingPathComponent("head053.previous.json"),options:.atomic) }
-        try JSONEncoder().encode(Head(generation:name,digest:OCRPageCache.digest(data))).write(to:head,options:.atomic)
+        try JSONEncoder().encode(Head(generation:name,digest:OCRPageCache.digest(data),sequence:0,tail:OCRPageCache.digest(data))).write(to:head,options:.atomic)
         if fm.fileExists(atPath:file.path),let old=try? Data(contentsOf:file),let decoded=try? JSONDecoder().decode(ReadingJournalState.self,from:old),(try? decoded.validate()) != nil { try old.write(to:folder.appendingPathComponent("catalog.previous.json"),options:.atomic) }
         try data.write(to:file,options:.atomic)
         guard try Data(contentsOf:file)==data else { throw FolioError(message:"兼容阅读快照核验失败") }
@@ -123,7 +163,9 @@ enum ReadingRecordHistory {
     }
     static func directory(_ key:String,folder:URL)->URL { folder.appendingPathComponent("History053").appendingPathComponent(key) }
     static func store(changed:[ReadingRecord],essays:[ReadingEssay],previous:ReadingJournalState,folder:URL) throws {
-        let previousRecords=Dictionary(uniqueKeysWithValues:previous.records.map{($0.id,$0)}),previousEssays=Dictionary(uniqueKeysWithValues:previous.essays.map{($0.id,$0)})
+        let ids = Set(changed.map(\.id)), essayIDs = Set(essays.map(\.id))
+        let previousRecords = Dictionary(uniqueKeysWithValues: previous.records.lazy.filter { ids.contains($0.id) }.map { ($0.id,$0) })
+        let previousEssays = Dictionary(uniqueKeysWithValues: previous.essays.lazy.filter { essayIDs.contains($0.id) }.map { ($0.id,$0) })
         func save(_ revision:Revision,key:String) throws {
             let folder=directory(key,folder:folder),fm=FileManager.default;try fm.createDirectory(at:folder,withIntermediateDirectories:true)
             // Coalesce autosaves within a minute; preserve the version before that minute's first edit.

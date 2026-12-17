@@ -127,7 +127,7 @@ private struct NativePDFCanvas: NSViewRepresentable {
                 if index != workspace.selection {
                     workspace.selection = index
                     if workspace.selectedPages.count <= 1 { workspace.selectedPages = [index] }
-                    workspace.scheduleRecovery()
+                    workspace.schedulePositionRecovery()
                 }
                 if self.visitedPage !== page { self.visitedPage = page; workspace.noteVisit(index) }
                 workspace.captureReadingPosition(); view.refreshReadingRuler()

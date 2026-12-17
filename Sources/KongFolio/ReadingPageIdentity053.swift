@@ -8,7 +8,11 @@ extension Workspace {
     func pageIdentity053(_ i:Int)->String? {
         alignMeta();guard pageMeta.indices.contains(i) else { return nil }
         if let value=pageMeta[i].readingID053 { return value }
-        let value=UUID().uuidString;pageMeta[i].readingID053=value;return value
+        let value = UUID().uuidString
+        pageMeta[i].readingID053 = value
+        closePrepared = false
+        privateDataGeneration = UUID()
+        return value
     }
     func preparePageIdentities053() {
         guard let path = readingJournalPath, let journal = store?.journal else { return }

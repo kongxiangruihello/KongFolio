@@ -33,7 +33,7 @@ enum ReadingBackupStorage {
     static func read(_ id:String,folder:URL) throws -> ReadingBackup {
         let url = try file(id,folder:folder)
         let attrs = try FileManager.default.attributesOfItem(atPath:url.path)
-        guard attrs[.type] as? FileAttributeType == .typeRegular, (attrs[.size] as? NSNumber)?.intValue ?? Int.max <= 128*1024*1024 else { throw FolioError(message:"备份文件无效或过大") }
+        guard attrs[.type] as? FileAttributeType == .typeRegular, (attrs[.size] as? NSNumber)?.intValue ?? Int.max <= maximumBytes else { throw FolioError(message:"备份文件无效或过大") }
         let value = try JSONDecoder().decode(ReadingBackup.self,from:Data(contentsOf:url))
         try value.state.validate()
         guard value.version == 1, value.id == id, OCRPageCache.digest(try bytes(value.state)) == value.digest,
@@ -41,6 +41,12 @@ enum ReadingBackupStorage {
         return value
     }
     @discardableResult static func capture(_ state:ReadingJournalState,folder:URL,kind:ReadingBackup.Kind,date:Date = Date()) throws -> ReadingBackup {
+        try checked(root(folder))
+        return try ReadingDeltaStorage.locked(root(folder)) {
+            try captureLocked(state, folder: folder, kind: kind, date: date)
+        }
+    }
+    private static func captureLocked(_ state: ReadingJournalState, folder: URL, kind: ReadingBackup.Kind, date: Date) throws -> ReadingBackup {
         try state.validate(); let fm = FileManager.default, base = root(folder), blobs = base.appendingPathComponent("Assets",isDirectory:true)
         try checked(base); try checked(blobs); try fm.createDirectory(at:blobs,withIntermediateDirectories:true)
         var assets:[String:String] = [:]
@@ -53,15 +59,13 @@ enum ReadingBackupStorage {
             assets[name] = hash
         }
         let value = ReadingBackup(date:date,kind:kind,state:state,assets:assets,digest:OCRPageCache.digest(try bytes(state)))
-        try JSONEncoder().encode(value).write(to:try file(value.id,folder:folder),options:.atomic)
-        if kind == .daily {
-            for old in try list(folder).filter({$0.kind == .daily}).dropFirst(30) { try fm.removeItem(at:try file(old.id,folder:folder)) }
-        }
+        try commitVerified(value, folder: folder)
+        if kind == .daily { try pruneDaily(folder) }
         return value
     }
     static func daily(_ state:ReadingJournalState,folder:URL,date:Date = Date()) throws {
         guard !state.records.isEmpty || !state.essays.isEmpty else { return }
-        if try list(folder).contains(where:{$0.kind == .daily && Calendar.current.isDate($0.date,inSameDayAs:date)}) { return }
+        if try inventory(folder).entries.contains(where:{$0.kind == .daily && Calendar.current.isDate($0.date,inSameDayAs:date)}) { return }
         try capture(state,folder:folder,kind:.daily,date:date)
     }
     static func selection(_ id:String,ids:Set<ReadingLibraryID>,folder:URL) throws -> ReadingJournalTransfer {
@@ -95,15 +99,21 @@ extension ReadingJournalWriter {
 extension ReadingBackupStorage {
     /// Import an extracted emergency catalog as a previewable backup, without changing live records.
     static func importEmergency(_ source:URL,folder:URL) throws -> ReadingBackup {
+        try checked(root(folder))
+        return try ReadingDeltaStorage.locked(root(folder)) {
+            try importLocked(source, folder: folder)
+        }
+    }
+    private static func importLocked(_ source: URL, folder: URL) throws -> ReadingBackup {
         let catalog = source.appendingPathComponent("catalog.json");try checked(catalog)
         let attributes = try FileManager.default.attributesOfItem(atPath:catalog.path)
-        guard (attributes[.size] as? NSNumber)?.intValue ?? Int.max <= 128*1024*1024 else { throw FolioError(message:"应急目录记录过大") }
+        guard (attributes[.size] as? NSNumber)?.intValue ?? Int.max <= maximumBytes else { throw FolioError(message:"应急目录记录过大") }
         guard let transfer = try ReadingJournalTransfer.read(source) else { throw FolioError(message:"请选择解压后的 ReadingJournal 目录") }
         let base = root(folder),blobs = base.appendingPathComponent("Assets",isDirectory:true);try checked(base);try checked(blobs);try FileManager.default.createDirectory(at:blobs,withIntermediateDirectories:true)
         var assets:[String:String] = [:]
         for (name,data) in transfer.assets { try Task.checkCancellation();let hash = OCRPageCache.digest(data),file = blobs.appendingPathComponent(hash);try checked(file);if FileManager.default.fileExists(atPath:file.path) { guard try Data(contentsOf:file) == data else { throw FolioError(message:"备份图片校验失败") } } else { try data.write(to:file,options:.atomic) };assets[name] = hash }
         let value = ReadingBackup(kind:.manual,state:transfer.state,assets:assets,digest:OCRPageCache.digest(try bytes(transfer.state)))
-        try JSONEncoder().encode(value).write(to:try file(value.id,folder:folder),options:.atomic);return value
+        try commitVerified(value, folder: folder);return value
     }
 }
 

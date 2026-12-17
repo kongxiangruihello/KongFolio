@@ -295,8 +295,7 @@ struct ReadingSidebar: View {
             set: { value in
                 guard workspace.bibliography[keyPath: key] != value else { return }
                 workspace.bibliography[keyPath: key] = value
-                workspace.dirty = true
-                workspace.scheduleRecovery()
+                workspace.edited(pdfChanged: false)
             }
         )
     }

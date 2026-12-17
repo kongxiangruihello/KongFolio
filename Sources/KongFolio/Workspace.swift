@@ -109,6 +109,12 @@ import UniformTypeIdentifiers
     @Published var progress = 0.0
     @Published var taskLabel = ""
     var emptyCreationPDF: Data?
+    // Only a verified original PDF can take the companion-only path.
+    var pdfNeedsWrite = true
+    var canSaveCompanionOnly: Bool {
+        !pdfNeedsWrite && projectURL == nil && sourceURL?.pathExtension.lowercased() == "pdf"
+            && fileBaseline?.digest != nil && cachedPDF != nil && !restoringHistory
+    }
     @Published var dirty = false
     @Published var showTools = false
     var importGeneration = UUID()
@@ -464,6 +470,10 @@ import UniformTypeIdentifiers
         document = try PDFDocument(data: archive.pdf).unwrap("项目中的 PDF 无法读取")
         restoreSignatureEdits(archive.signatureEdits ?? [:])
         ReadingServices.applyOutline(archive.reading?.outline ?? ReadingServices.outline(document), to: document)
+        incrementalBase = nil
+        incrementalPages.removeAll()
+        pdfNeedsWrite = keepProjectURL || archive.dirty
+        closePrepared = false
         cachedPDF = archive.pdf
         emptyCreationPDF = archive.emptyCreationPDF
         bookmarks = archive.reading?.bookmarks ?? []
@@ -532,6 +542,17 @@ import UniformTypeIdentifiers
             try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
             try JSONEncoder().encode(recentFiles).write(to: storage.appendingPathComponent("Recent.json"), options: .atomic)
         }
+    }
+
+    func discardSavedRecovery() {
+        autoTask?.cancel()
+        autoTask = nil
+        recoverySequence += 1
+        writer.discard(recoveryURL)
+    }
+
+    func schedulePositionRecovery() {
+        if projectURL != nil || dirty || !closePrepared { scheduleRecovery() }
     }
 
     func scheduleRecovery() {
@@ -606,6 +627,7 @@ import UniformTypeIdentifiers
         dirty = true
         revision = UUID()
         if pdfChanged {
+            pdfNeedsWrite = true
             if let pages {
                 if incrementalBase == nil { incrementalBase = cachedPDF }
                 incrementalPages.formUnion(pages)
@@ -658,7 +680,7 @@ import UniformTypeIdentifiers
 
     @discardableResult func saveProject(asNew: Bool = false, background: Bool = true, automatic: Bool = false) -> Bool {
         if !automatic,!commitPendingSignatureForSave() { return false }
-        guard count > 0 else { return false }
+        guard count > 0, !saving, !captureInProgress, !busy else { return false }
         let url: URL
         if let existing = projectURL, !asNew {
             url = existing
@@ -672,6 +694,7 @@ import UniformTypeIdentifiers
         do {
             let expected = try baseline(for: url)
             try expected.verify(url)
+            let captureRevision = revision, capturePrivate = privateDataGeneration
             var archive = try snapshot()
             archive.projectPath = url.path
             archive.dirty = false
@@ -695,7 +718,8 @@ import UniformTypeIdentifiers
                         }.value
                         projectURL = url
                         fileBaseline = result.1; saveConflict = false; error = nil; lastVerifiedDocumentSave = Date();scheduleReadingAnnotationImport()
-                        dirty = false
+                        dirty = revision != captureRevision || privateDataGeneration != capturePrivate
+                        if dirty { scheduleDirectSave() }
                         try persistWordDraft(); try persistTableDrafts()
                         remember([url])
                         scheduleRecovery()
@@ -799,6 +823,7 @@ import UniformTypeIdentifiers
         readingAnnotationTask?.cancel();readingAnnotationTask = nil
         autoTask?.cancel(); autoTask = nil
         saveReadingRecord()
+        autoTask?.cancel(); autoTask = nil
         if !keepingSource { readingBatchEntryID = nil }
         progressTask?.cancel(); readingSaveTask?.cancel(); readingBookmarkTask?.cancel(); readingBookmarkTask = nil
         try? persistWordDraft()
@@ -829,6 +854,7 @@ import UniformTypeIdentifiers
         }
         if let path = rulerPath { try? readingRuler.save(path:path,storage:storage) }
         rulerTask?.cancel(); rulerPath = nil
+        pdfNeedsWrite = true
         document = PDFDocument(); emptyCreationPDF = nil; cachedPDF = nil; incrementalBase = nil; incrementalPages = []
         pageMeta = []; selection = 0; selectedPages = [0]; rangeText = ""
         title = "未命名文档"; tool = .select; note = ""
@@ -922,7 +948,8 @@ import UniformTypeIdentifiers
                 try baseline(for: sourceURL).verify(sourceURL)
                 try ReadingDocumentStore.write(snapshot(), source: sourceURL, storage: storage)
             }
-            if closePrepared { writer.discard(recoveryURL) } else { try writer.flush(nil, to: recoveryURL) }
+            if closePrepared && !AppEnvironment.isTestRun { writer.discard(recoveryURL) }
+            else { try writer.flush(nil, to: recoveryURL) }
             try? FileManager.default.removeItem(at: legacyRecoveryURL)
         } catch {
             self.recordError(error)
@@ -1107,7 +1134,7 @@ import UniformTypeIdentifiers
             changed()
             // The opened bytes are the document. Without this, the first autosave (and the first search)
             // serialized the whole file on the main thread. `changed()` clears the cache, so set it afterwards.
-            if let openedBytes { cachedPDF = openedBytes }
+            if let openedBytes { cachedPDF = openedBytes; pdfNeedsWrite = false }
             // Opening one file changes nothing yet: the file on disk is the original (or, for a file marked "no modification",
             // an editable copy of it). Without this every opened document counted as unsaved work and closing it asked
             // whether to save.
@@ -1133,6 +1160,12 @@ import UniformTypeIdentifiers
                         }
                     } catch { recoveryStatus = error.localizedDescription }
                 }
+            }
+            if !insert, canSaveCompanionOnly, !dirty {
+                // load() calls changed() for display invalidation. Loading did not edit the file.
+                directSaveTask?.cancel()
+                autoTask?.cancel()
+                closePrepared = true
             }
             // A book opened on its own (not to a card's source, a link or a restored tab) goes on where it was last read (0.34).
             var resumed: Int?
@@ -1171,7 +1204,7 @@ import UniformTypeIdentifiers
         if showsPageThumbnails { scheduleReadingRecord() }
         else { saveReadingRecord(capture: false) }
         selectedAnnotation = nil
-        scheduleRecovery()
+        schedulePositionRecovery()
     }
 
     func selectRange() {

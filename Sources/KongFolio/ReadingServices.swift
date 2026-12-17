@@ -316,7 +316,7 @@ extension Workspace {
         guard point.x.isFinite, point.y.isFinite, readingPoint != point || readingScale != scale else { return }
         readingPoint = point; readingScale = scale
         if scheduleSave { scheduleReadingRecord() }
-        scheduleRecovery()
+        schedulePositionRecovery()
     }
     func searchHighlightRects(for hit: SearchHit, on page: PDFPage) -> [CGRect] {
         let crop = page.bounds(for: .cropBox)

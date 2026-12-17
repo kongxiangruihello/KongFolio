@@ -551,12 +551,18 @@ import UniformTypeIdentifiers
         await readingExportBatch.stopAndWait();await readingPackage.stopAndWait();await incrementalExport.stopAndWait();WritingPositions.shared.flush()
         guard ResearchDraftRegistry.shared.flush(storage:storage) else { present(FolioError(message:"研究整理草稿未能保存，请处理后再关闭")); return false }
         await importLegacyReadingRecords()
-        do { await journal.waitForMaintenance(); try await journal.flush();await ReadingMirrorWriter053.shared.drain(); try await library.flushReflections() } catch { present(error); return false }
+        do { await journal.waitForMaintenance(); try await journal.flushForClose();await ReadingMirrorWriter053.shared.drain(); try await library.flushReflections() } catch { present(error); return false }
         for workspace in tabs.compactMap(\.workspace) { await workspace.unloadWorker?.value }
         for workspace in tabs.compactMap(\.workspace) where workspace.count > 0 && (workspace.dirty || workspace.saving || workspace.hasPrivateReadingData) {
             if !(await workspace.finishPendingSave()) { select(workspace.id); return false }
         }
-        return true
+        // Saving a large PDF may yield to new journal and shelf edits.
+        do {
+            try await journal.flushForClose()
+            try await library.flushReflections()
+            await ReadingMirrorWriter053.shared.drain()
+        } catch { present(error); return false }
+        return !journal.dirty
     }
 
     func closeActive() { if let id = selectedID { close(id) } }

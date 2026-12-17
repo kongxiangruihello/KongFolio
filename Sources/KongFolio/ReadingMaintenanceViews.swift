@@ -74,7 +74,9 @@ struct ReadingReferencesView: View {
 struct ReadingBackupView: View {
     @ObservedObject var journal:ReadingJournal
     @Environment(\.dismiss) private var dismiss
-    @State private var backups:[ReadingBackup] = []
+    @State private var backups: [ReadingBackupStorage.Summary] = []
+    @State private var loadedBackup: ReadingBackup?
+    @State private var inventoryWarning = ""
     @State private var selected:String?
     @State private var query = ""
     @State private var records:Set<ReadingLibraryID> = []
@@ -82,7 +84,7 @@ struct ReadingBackupView: View {
     @State private var message = ""
     @State private var page = 0
     @State private var size = 10
-    private var backup:ReadingBackup? { backups.first{$0.id == selected} }
+    private var backup:ReadingBackup? { loadedBackup?.id == selected ? loadedBackup : nil }
     private var entries:[ReadingLibraryItem] {
         guard let backup else { return [] }
         return (backup.state.records.filter{$0.hasContent && $0.matches(query)}.map(ReadingLibraryItem.record)+backup.state.essays.filter{$0.hasContent && $0.matches(query)}.map(ReadingLibraryItem.essay)).sorted{$0.key < $1.key}
@@ -93,15 +95,18 @@ struct ReadingBackupView: View {
             HStack { Text("资料库备份与恢复").font(.headline); Spacer(); Button("关闭") { dismiss() }.disabled(busy) }
             Text("每天自动备份一次，保留最近 30 份每日备份；手动备份和恢复前备份保留。可复制整个备份目录另存。").font(.caption)
             HStack {
-                Button("立即备份") { run { _ = try await journal.makeBackup(); message = "已保存手动备份"; await refresh() } }.disabled(busy || journal.unreadable)
+                Button("立即备份") { run { _ = try await journal.makeBackup(); message = "手动备份已回读校验"; await refresh() } }.disabled(busy || journal.unreadable)
                 Button("刷新") { Task { await refresh() } }.disabled(busy)
                 Button("应急目录预览…") { importEmergency() }.disabled(busy || journal.unreadable)
                 Button("显示备份目录") { let folder = ReadingBackupStorage.root(journal.folder); NSWorkspace.shared.activateFileViewerSelecting([folder]) }
                 if busy { ProgressView().controlSize(.small) }
             }
+            if !inventoryWarning.isEmpty {
+                Text(inventoryWarning).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+            }
             Picker("按日期选择备份",selection:$selected) {
                 Text("请选择备份").tag(nil as String?)
-                ForEach(backups) { value in Text(value.date.formatted(date:.numeric,time:.standard)+" · "+value.kind.rawValue).tag(Optional(value.id)) }
+                ForEach(backups) { value in Text(value.date.formatted(date:.numeric,time:.standard)+" · "+value.kind.rawValue+" · "+String(value.records)+" 条").tag(Optional(value.id)) }
             }
             if let backup {
                 Button("试恢复并校验…") {
@@ -133,7 +138,17 @@ struct ReadingBackupView: View {
             } else { Text(backups.isEmpty ? "暂无备份，记录保存后会自动建立每日备份。" : "请选择日期，预览后恢复单条或多条记录。").foregroundStyle(.secondary).frame(maxHeight:.infinity) }
             if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
         }.padding(20).adaptiveSheet(width:720,height:720,minimumWidth:460)
-        .task { await refresh() }.onChange(of:selected) { _,_ in records = []; page = 0; query = "" }.onChange(of:query) { _,_ in records = []; page = 0 }.onChange(of:size) { _,_ in page = 0 }
+        .task { await refresh() }
+        .task(id: selected) {
+            loadedBackup = nil
+            guard let id = selected else { return }
+            let folder = journal.folder
+            do {
+                let value = try await Task.detached(priority: .utility) { try ReadingBackupStorage.read(id,folder:folder) }.value
+                if !Task.isCancelled, selected == id { loadedBackup = value }
+            } catch { if !Task.isCancelled { message = error.localizedDescription } }
+        }
+        .onChange(of:selected) { _,_ in records = []; page = 0; query = "" }.onChange(of:query) { _,_ in records = []; page = 0 }.onChange(of:size) { _,_ in page = 0 }
     }
     private func status(_ entry:ReadingLibraryItem,backup:ReadingBackup) -> String {
         switch entry {
@@ -163,7 +178,12 @@ struct ReadingBackupView: View {
     }
     private func refresh() async {
         let folder = journal.folder
-        do { backups = try await Task.detached(priority:.utility) { try ReadingBackupStorage.list(folder) }.value } catch { message = error.localizedDescription }
+        do {
+            let index = try await Task.detached(priority:.utility) { try ReadingBackupStorage.inventory(folder) }.value
+            backups = index.entries
+            inventoryWarning = index.errors.isEmpty ? "" : "以下备份未能读取，原文件仍保留\n" + index.errors.joined(separator: "\n")
+            if !backups.contains(where: { $0.id == selected }) { selected = nil }
+        } catch { message = error.localizedDescription }
     }
     private func run(_ operation:@escaping @MainActor () async throws -> Void) { busy = true; Task { do { try await operation() } catch { message = error.localizedDescription }; busy = false } }
 }

@@ -48,8 +48,10 @@ enum SignaturePersistence {
 extension Workspace {
     var signatureEditArchives: [Int: SignatureEditArchive] {
         var result: [Int: SignatureEditArchive] = [:]
-        for index in 0..<count {
-            guard let page = document.page(at: index), let layer = signatureLayer(for: page), !layer.items.isEmpty || !layer.texts.isEmpty else { continue }
+        for candidate in signatureLayers.values {
+            let page = candidate.page
+            let index = document.index(for: page)
+            guard index != NSNotFound, let layer = signatureLayer(for: page), !layer.items.isEmpty || !layer.texts.isEmpty else { continue }
             result[index] = SignatureEditArchive(base: layer.base, preserved: layer.preserved, size: layer.size, rotation: layer.rotation, items: layer.items, texts: layer.texts.isEmpty ? nil : layer.texts)
         }
         return result

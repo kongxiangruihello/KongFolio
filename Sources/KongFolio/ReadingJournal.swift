@@ -137,6 +137,7 @@ struct ReadingJournalState: Codable, Equatable {
 actor ReadingJournalWriter {
     private var latest = -1
     private var incrementalCache:ReadingDeltaStorage.Loaded?
+    init(initial: ReadingDeltaStorage.Loaded? = nil) { incrementalCache = initial }
     private var dailyChecked:Date?
     private(set) var backupError:String?
     func write(_ state:ReadingJournalState, revision:Int, assets:[String:Data], folder:URL, incremental:Bool = false) async throws {
@@ -160,10 +161,14 @@ actor ReadingJournalWriter {
             } catch { backupError = error.localizedDescription }
         }
         try ReadingDeltaStorage.locked(folder) {
-            try ReadingUpgradeReceipt053.ensure(folder)
-            if incremental { incrementalCache = try ReadingDeltaStorage.append(state,folder:folder,cached:incrementalCache) }
-            else {
-                let previous=try ReadingDeltaStorage.read(folder).state
+            if incremental, let cache = incrementalCache, cache.generation != folder.lastPathComponent {
+                try ReadingUpgradeReceipt053.ensure(folder)
+                incrementalCache = try ReadingDeltaStorage.append(state,folder:folder,cached:cache)
+            } else {
+                let disk = try ReadingDeltaStorage.read(folder)
+                try ReadingDeltaStorage.requireSameGeneration(incrementalCache, disk: disk, folder: folder)
+                try ReadingUpgradeReceipt053.ensure(folder)
+                let previous = disk.state
                 try ReadingRecordHistory.store(changed:state.records,essays:state.essays,previous:previous,folder:folder)
                 try ReadingDeltaStorage.checkpoint(state,folder:folder);incrementalCache=try ReadingDeltaStorage.read(folder)
             }
@@ -186,7 +191,13 @@ actor ReadingJournalWriter {
     @Published private(set) var dirty = false
     private(set) var unreadable = false
     let folder: URL
-    private let writer = ReadingJournalWriter()
+    private var writer = ReadingJournalWriter()
+    private var needsCheckpoint = false
+    func flushForClose() async throws {
+        // Never replace an unreadable catalog with the empty in-memory fallback.
+        if unreadable && !dirty && pendingAssets.isEmpty && !saving && draftRecord == nil && draftEssay == nil { return }
+        try await flush()
+    }
     private var revision = 0
     var revisionID:Int { revision }
     private var savedRevision = 0
@@ -198,7 +209,12 @@ actor ReadingJournalWriter {
         folder = storage.appendingPathComponent("ReadingJournal",isDirectory:true)
         let file = folder.appendingPathComponent("catalog.json")
         guard FileManager.default.fileExists(atPath:file.path) || FileManager.default.fileExists(atPath:folder.appendingPathComponent("head053.json").path) else { return }
-        do { let value = try ReadingDeltaStorage.read(folder).state; try value.validate(); state = value }
+        do {
+            let loaded = try ReadingDeltaStorage.read(folder)
+            state = loaded.state
+            needsCheckpoint = loaded.sequence > 0
+            writer = ReadingJournalWriter(initial: loaded)
+        }
         catch { unreadable = true; self.error = "阅读记录未能读取，原记录保留：" + error.localizedDescription }
         if !unreadable { let snapshot = state, destination = folder; Task { [weak self] in
             do { try await self?.writer.ensureDaily(snapshot,folder:destination) } catch { self?.backupError = error.localizedDescription }
@@ -315,7 +331,7 @@ actor ReadingJournalWriter {
         timer?.cancel(); timer = nil
         if unreadable { throw FolioError(message:error ?? "阅读记录无法读取") }
         while let worker { try await worker.value; await Task.yield() }
-        guard savedRevision != revision || !pendingAssets.isEmpty || (compatibilityCheckpoint && FileManager.default.fileExists(atPath:folder.appendingPathComponent("head053.json").path)) else { return }
+        guard savedRevision != revision || !pendingAssets.isEmpty || (compatibilityCheckpoint && needsCheckpoint) else { return }
         saving = true
         let value = state, number = revision, assets = pendingAssets, destination = folder, writer = writer
         let task = Task { try await writer.write(value,revision:number,assets:assets,folder:destination,incremental:!compatibilityCheckpoint) }
@@ -323,6 +339,7 @@ actor ReadingJournalWriter {
         do {
             try await task.value
             backupError = await writer.backupError
+            needsCheckpoint = !compatibilityCheckpoint
             worker = nil; savedRevision = number; for name in assets.keys { pendingAssets[name] = nil }
             dirty = revision != number; error = nil; saving = false;lastVerifiedSave = Date()
         } catch { worker = nil; saving = false; dirty = true; self.error = "阅读记录尚未保存：" + error.localizedDescription; throw error }
@@ -351,7 +368,16 @@ actor ReadingJournalWriter {
         let fm = FileManager.default, old = folder.appendingPathComponent("catalog.previous.json"), file = folder.appendingPathComponent("catalog.json")
         let bytes = try Data(contentsOf:old), recovered = try JSONDecoder().decode(ReadingJournalState.self,from:bytes); try recovered.validate()
         if fm.fileExists(atPath:file.path) { try fm.copyItem(at:file,to:folder.appendingPathComponent("catalog.damaged-"+UUID().uuidString+".json")) }
-        try ReadingDeltaStorage.checkpoint(recovered,folder:folder); state = recovered; unreadable = false; error = nil
+        try ReadingDeltaStorage.locked(folder) {
+            guard unreadable, (try? ReadingDeltaStorage.read(folder)) == nil else { throw JournalFailure.stale }
+            try ReadingDeltaStorage.checkpoint(recovered, folder: folder)
+            let loaded = try ReadingDeltaStorage.read(folder)
+            writer = ReadingJournalWriter(initial: loaded)
+            state = loaded.state
+            unreadable = false
+            needsCheckpoint = false
+            error = nil
+        }
     }
     /// Import only the old app's stored records. No PDF is opened or implicitly added to the manual bookshelf.
     func importLegacy(cards:[BoardCard],books:[LibraryBook],topics:[ResearchTopic],annotations:[ResearchAnnotation]) async {

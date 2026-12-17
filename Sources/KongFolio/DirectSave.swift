@@ -5,7 +5,9 @@ extension Workspace {
     /// OCR source pages and reading metadata need a private recovery copy even when the PDF itself is saved.
     // Metadata read from the PDF is recoverable from that file; only reader edits need a private copy.
     var hasPrivateReadingData: Bool {
-        !readingPageIDs053.isEmpty || !tableDrafts.isEmpty || wordDraftArchive != nil || !signatureEditArchives.isEmpty || !ocrOriginals.isEmpty || !ocrRegions.isEmpty || !bookmarks.isEmpty || bibliography != ReadingServices.bibliography(from: document)
+        !bookmarks.isEmpty || !signatureLayers.isEmpty || !tableDrafts.isEmpty || wordDraftArchive != nil ||
+        pageMeta.contains { $0.readingID053 != nil || $0.ocrOriginal != nil || $0.ocrRegions != nil } ||
+        bibliography != ReadingServices.bibliography(from: document)
     }
     func scheduleDirectSave() {
         directSaveTask?.cancel()
@@ -30,6 +32,21 @@ extension Workspace {
             target = chosen
         }
         do {
+            if canSaveCompanionOnly, target == sourceURL, let expected = fileBaseline {
+                let request = DocumentSavePipeline.Request(archive: makeArchive(pdf: cachedPDF ?? Data()),
+                    target: target, expected: expected, storage: storage, recovery: recoveryURL,
+                    automatic: !askForDestination, restoringHistory: false, companionOnly: true,
+                    recordExplicitHistory: true)
+                let result = try DocumentSavePipeline.write(request)
+                dirty = false
+                saveConflict = false
+                error = nil
+                lastVerifiedDocumentSave = Date()
+                closePrepared = true
+                discardSavedRecovery()
+                status = result.historyError.map { "阅读资料已保存，历史记录失败：" + $0.localizedDescription } ?? "阅读资料已保存"
+                return true
+            }
             // Protect the unsaved state before attempting the original-file write.
             guard flushRecovery() else { return false }
             let expected = try baseline(for: target)
@@ -40,7 +57,7 @@ extension Workspace {
             var companion = try snapshot(); companion.dirty = false; companion.fileBaseline = saved
             try ReadingDocumentStore.write(companion, source: target, storage: storage)
             try SignaturePersistence.write(signatureEditArchives, pdf: target, storage: storage)
-            sourceURL = target; dirty = false
+            sourceURL = target; dirty = false; pdfNeedsWrite = false
             fileBaseline = saved; saveConflict = false; error = nil; lastVerifiedDocumentSave = Date();scheduleReadingAnnotationImport()
             try persistWordDraft(); try persistTableDrafts()
             remember([target]); scheduleRecovery()

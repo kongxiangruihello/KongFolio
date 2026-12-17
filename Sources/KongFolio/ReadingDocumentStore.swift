@@ -13,8 +13,8 @@ enum ReadingDocumentStore {
         var word: WordDraftArchive?
         var tables: [TableDraftRecord]?
         var readingPageIDs053:[Int:String]? = nil
-        init(_ archive: ProjectArchive) {
-            digest = OCRPageCache.digest(archive.pdf); reading = archive.reading
+        init(_ archive: ProjectArchive, verifiedDigest: String? = nil) {
+            digest = verifiedDigest ?? OCRPageCache.digest(archive.pdf); reading = archive.reading
             signatures = archive.signatureEdits; originals = archive.ocrOriginals; regions = archive.ocrRegions
             word = archive.wordDraft; tables = archive.tableDrafts
             readingPageIDs053=archive.readingPageIDs053
@@ -36,10 +36,10 @@ enum ReadingDocumentStore {
         storage.appendingPathComponent("ReadingDocuments", isDirectory: true)
             .appendingPathComponent(OCRPageCache.digest(Data(source.resolvingSymlinksInPath().standardizedFileURL.path.utf8)) + ".json")
     }
-    static func write(_ archive: ProjectArchive, source: URL, storage: URL) throws {
+    static func write(_ archive: ProjectArchive, source: URL, storage: URL, verifiedDigest: String? = nil) throws {
         let target = location(source, storage: storage)
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let next = Record(archive)
+        let next = Record(archive, verifiedDigest: verifiedDigest)
         if let oldBytes = try? Data(contentsOf: target) {
             let old = try? JSONDecoder().decode(Record.self, from: oldBytes)
             if old?.digest != next.digest {

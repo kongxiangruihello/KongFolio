@@ -61,7 +61,6 @@ extension Workspace {
 
     private func outlineChanged() {
         ReadingServices.applyOutline(outlineEntries, to: document)
-        cachedPDF = nil
-        edited(pdfChanged: false)
+        edited(pdfChanged: true)
     }
 }

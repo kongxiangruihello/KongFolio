@@ -14,6 +14,8 @@ enum DocumentSavePipeline {
         let restoringHistory: Bool
         var preparation: (@Sendable () throws -> Void)? = nil
         var recoveryGeneration: Int? = nil
+        var companionOnly = false
+        var recordExplicitHistory = false
     }
     struct Outcome {
         let baseline: FileBaseline
@@ -25,6 +27,18 @@ enum DocumentSavePipeline {
     private static func perform(_ request: Request) throws -> Outcome {
         try request.preparation?()
         var archive = request.archive
+        if request.companionOnly {
+            guard request.target.pathExtension.lowercased() == "pdf", let digest = request.expected.digest else { throw FileConflict() }
+            try request.expected.verify(request.target)
+            archive.dirty = false
+            try ReadingDocumentStore.write(archive, source: request.target, storage: request.storage, verifiedDigest: digest)
+            var failure: Error?
+            if request.recordExplicitHistory {
+                do { try DocumentHistory.record(archive, source: request.target, storage: request.storage, label: "保存阅读资料", automatic: request.automatic) }
+                catch { failure = error }
+            }
+            return Outcome(baseline: request.expected, companionError: nil, historyError: failure)
+        }
         try RecoveryWriter.shared.flush(archive, to: request.recovery, generation: request.recoveryGeneration)
         try request.expected.verify(request.target)
         if !request.restoringHistory { try DocumentHistory.protectExisting(request.target, storage: request.storage) }
@@ -69,10 +83,12 @@ extension Workspace {
         guard !saveConflict, let target = historySource else { return false }
         do {
             let identity = target.standardizedFileURL
+            let metadataOnly = canSaveCompanionOnly
             let (archive,version,privateVersion,recoveryGeneration) = try await stableSaveSnapshot()
+            guard historySource?.standardizedFileURL == identity else { throw SnapshotOutdated() }
             guard let expected = fileBaseline, expected.path == target.standardizedFileURL.path else { throw FileConflict() }
             let request = DocumentSavePipeline.Request(archive: archive, target: target, expected: expected, storage: storage,
-                recovery: recoveryURL, automatic: automatic, restoringHistory: restoringHistory, preparation: savePreparation, recoveryGeneration: recoveryGeneration)
+                recovery: recoveryURL, automatic: automatic, restoringHistory: restoringHistory, preparation: savePreparation, recoveryGeneration: recoveryGeneration, companionOnly: metadataOnly && canSaveCompanionOnly)
             saving = true; savePhase = "写入文件与阅读资料"; status = "正在后台保存…"; store?.recordActivity("后台保存")
             let task = Task { [self] () -> Bool in
                 defer { saving = false; saveWorker = nil; store?.loadedTabsChanged() }
@@ -85,12 +101,13 @@ extension Workspace {
                         return false
                     }
                     saveConflict = false; error = nil; lastVerifiedDocumentSave = Date()
-                    if revision == version { dirty = false }
+                    if revision == version { dirty = false; pdfNeedsWrite = false }
                     status = result.historyError.map { "文件已保存，版本记录失败：" + $0.localizedDescription } ?? "已保存：" + target.lastPathComponent
                     let privateUnchanged = privateDataGeneration == privateVersion
-                    scheduleRecovery()
-                    if dirty { scheduleDirectSave() }
                     closePrepared = !dirty && privateUnchanged
+                    if closePrepared { discardSavedRecovery() }
+                    else { scheduleRecovery() }
+                    if dirty { scheduleDirectSave() }
                     return true
                 } catch {
                     if error is FileConflict { saveConflict = true; status = error.localizedDescription }
@@ -178,7 +195,11 @@ extension Workspace {
                     let part = try PDFDocument(data:bytes).unwrap("页面快照无法读取")
                     guard let page = part.page(at:0)?.copy() as? PDFPage else { throw FolioError(message:"页面复制失败") }
                     resources.append(part)
-                    if !full { copy.removePage(at:index) }; copy.insert(page,at:index)
+                    if !full {
+                        guard (0..<copy.pageCount).contains(index) else { throw SnapshotOutdated() }
+                        copy.removePage(at:index)
+                    }
+                    copy.insert(page,at:index)
                 }
                 copy.documentAttributes = attributes
                 ReadingServices.applyOutline(outline,to:copy)
