@@ -57,6 +57,7 @@ struct RootView: View {
         }
         .sheet(isPresented:$store.showPDFCreation) { PDFCreationView(store:store) }
         .sheet(isPresented:$store.showSignatureManager) { SignatureManagerSheet(store:store) }
+        .sheet(isPresented:$store.showReaderCenter) { ReaderCenter(store:store, vault:store.vault, performance:store.readerPerformance) }
         .sheet(isPresented:$store.showReadingSettings) { ReadingRuntimeSettings(store:store) }
         .sheet(isPresented: $store.showStartupReview) { StartupReviewView(store:store) }
         .sheet(isPresented: $store.showReadingHistory) { ReadingHistorySheet(store: store) }

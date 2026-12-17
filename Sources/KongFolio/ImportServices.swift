@@ -10,10 +10,10 @@ struct PreparedReading {
     var companion: ProjectArchive?
     var signatures: [Int: SignatureEditArchive]
     var warning: String?
-    static func read(_ source: URL, bytes: Data, storage: URL) throws -> Self {
-        let baseline = try FileBaseline.capture(source, data: bytes)
+    static func read(_ source: URL, bytes: Data, storage: URL, verified: FileBaseline? = nil) throws -> Self {
+        let baseline = try verified ?? FileBaseline.capture(source, data: bytes)
         var companion: ProjectArchive?, warning: String?
-        do { companion = try ReadingDocumentStore.read(source: source, pdf: bytes, storage: storage) }
+        do { companion = try ReadingDocumentStore.read(source: source, pdf: bytes, storage: storage, verifiedDigest: baseline.digest) }
         catch { warning = error.localizedDescription }
         let signatures = companion?.signatureEdits ?? SignaturePersistence.read(pdf: source, bytes: bytes, storage: storage)
         return Self(baseline: baseline, companion: companion, signatures: signatures, warning: warning)
@@ -22,12 +22,16 @@ struct PreparedReading {
 enum ImportServices {
     /// A PDF is used byte for byte. Loading it and calling `dataRepresentation()` rewrote the whole file
     /// (seconds for a book of several hundred pages) only to produce the same pages again.
+    static func checkedPDF(_ url: URL) throws -> (Data, FileBaseline) {
+        let checked = try PDFImportProbe053.inspect(url)
+        let data = try Data(contentsOf:url,options:.mappedIfSafe)
+        let baseline = try FileBaseline.capture(url,data:data)
+        guard baseline.digest == checked.digest else { throw FolioError(message:"PDF 在检查期间发生变化，请重新打开") }
+        return (data,baseline)
+    }
     static func documentData(_ url: URL) throws -> Data {
         if url.pathExtension.lowercased() == "pdf" {
-            let checked=try PDFImportProbe053.inspect(url)
-            let data = try Data(contentsOf: url)
-            guard OCRPageCache.digest(data)==checked.digest else { throw FolioError(message:"PDF 在检查期间发生变化，请重新打开") }
-            return data
+            return try checkedPDF(url).0
         }
         return try DocumentServices.load(url).dataRepresentation().unwrap("文档读取失败")
     }
@@ -76,10 +80,15 @@ extension Workspace {
             await MainActor.run { [weak self] in guard let self,self.importGeneration == generation else { return };self.taskLabel = "等候文件解析…" }
             try await ImportLimiter.shared.acquire();defer { Task { await ImportLimiter.shared.release() } }
             await MainActor.run { [weak self] in guard let self,self.importGeneration == generation else { return };self.taskLabel = "正在解析文件…";self.store?.recordActivity("正在解析 PDF 或文档") }
+            if !insert, urls.count == 1, urls[0].pathExtension.lowercased() == "pdf" {
+                let (bytes,baseline) = try ImportServices.checkedPDF(urls[0])
+                try Task.checkCancellation()
+                let reading = try PreparedReading.read(urls[0],bytes:bytes,storage:root,verified:baseline)
+                try Task.checkCancellation()
+                return (.documents([bytes]),reading)
+            }
             let payload = try ImportServices.read(urls)
-            let reading:PreparedReading?
-            if !insert,urls.count == 1,urls[0].pathExtension.lowercased() == "pdf",case .documents(let bytes) = payload { reading = try PreparedReading.read(urls[0],bytes:bytes[0],storage:root) } else { reading = nil }
-            try Task.checkCancellation();return (payload,reading)
+            try Task.checkCancellation();return (payload,nil)
         }
         cancelAuxiliary = { worker.cancel() }
         Task {

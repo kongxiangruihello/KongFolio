@@ -8,6 +8,7 @@ extension WorkspaceStore {
         OCRResourceGate.shared.setMaximum(constrainedMemory ? 1 : 2)
         Task { await ImportLimiter.shared.setMaximum(constrainedMemory ? 1 : 2) }
         releaseIdleTabs(); loadedTabsChanged(); recordActivity("内存采样")
+        if !AppEnvironment.isTestRun { vault.schedule(self) }
     }
     func restoreStartup(_ entry: SessionEntry) throws {
         guard startupEntries.contains(where: { $0.slot == entry.slot }) else { return }

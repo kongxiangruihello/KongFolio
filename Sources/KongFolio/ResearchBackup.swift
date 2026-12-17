@@ -21,6 +21,13 @@ struct ResearchBackup: Codable {
             let parts = item.path.split(separator: "/", omittingEmptySubsequences: false)
             guard !item.path.hasPrefix("/"), parts.count >= 2, parts.allSatisfy({ !$0.contains("\0") && !$0.isEmpty && $0 != "." && $0 != ".." }), Self.allowedFolders.contains(String(parts[0])), OCRPageCache.digest(item.bytes) == item.digest else { throw FolioError(message: "备份路径或内容校验失败") }
         }
+        let files = Dictionary(uniqueKeysWithValues:companions.map{($0.path,$0.digest)})
+        for item in companions where item.path.hasPrefix("ReadingDocuments/") && item.path.hasSuffix(".json") {
+            if let record = try? JSONDecoder().decode(ReadingDocumentStore.Record.self,from:item.bytes), let key = record.ocrKey {
+                let relative = String(item.path.dropLast(5)) + "/" + key + ".ocr"
+                guard files[relative] == key else { throw FolioError(message:"备份中缺少对应 OCR 资料") }
+            }
+        }
         try PersonalReadingBackup.validate(companions.filter{$0.path.hasPrefix("Personal/")})
         guard catalog.version == 1, research.version == 1 else { throw FolioError(message: "资料格式不受支持") }
     }
@@ -221,7 +228,7 @@ struct ResearchBackup: Codable {
             for asset in companions {
                 let output = support.appendingPathComponent(asset.path)
                 try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
-                var bytes=rewritten(asset.bytes)
+                var bytes = asset.path.hasSuffix(".ocr") ? asset.bytes : rewritten(asset.bytes)
                 if asset.path.hasPrefix("ReadingJournal/Backups/"),asset.path.hasSuffix(".json"),var backup=try? JSONDecoder().decode(ReadingBackup.self,from:bytes) {
                     backup.digest=OCRPageCache.digest(try ReadingBackupStorage.bytes(backup.state));bytes=try JSONEncoder().encode(backup)
                 }

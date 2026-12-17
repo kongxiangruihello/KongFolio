@@ -12,8 +12,9 @@ extension WorkspaceStore {
     func releaseIdleTabs(now:Date = Date()) {
         let seconds = readingDefaults.object(forKey:"KongFolio.idleTabSeconds") as? Int ?? (AppEnvironment.isTestRun ? 0 : 60)
         guard seconds>0 else { return }
+        let delay = constrainedMemory ? min(15,seconds) : seconds
         let partners = Set(tabs.compactMap(\.workspace).compactMap{$0.splitPartner?.id})
-        for workspace in tabs.compactMap(\.workspace) where workspace.id != selectedID && !partners.contains(workspace.id) && workspace.canUnload && now.timeIntervalSince(workspace.lastActive)>=Double(seconds) {
+        for workspace in tabs.compactMap(\.workspace) where workspace.id != selectedID && workspace.id != stagedShelfTab && !partners.contains(workspace.id) && workspace.canUnload && now.timeIntervalSince(workspace.lastActive)>=Double(delay) {
             workspace.pendingReadingLayout = workspace.readingLayout
             workspace.unload()
         }

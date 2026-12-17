@@ -20,6 +20,8 @@ struct ReadingProgress: Equatable, Codable {
     var title: String? = nil
     var bookmark: Data? = nil
     var pageLabel: String? = nil
+    var sidebar: String? = nil
+    var panelWidth: Double? = nil
 
     struct Chapter: Equatable {
         var title: String
@@ -94,7 +96,7 @@ struct ReadingProgress: Equatable, Codable {
                                date: (stored["date"] as? Double).map { Date(timeIntervalSince1970: $0) }, pages: stored["pages"] as? Int ?? 0,
                                x: finite(stored["x"] as? Double), y: finite(stored["y"] as? Double),
                                scale: validScale(stored["scale"] as? Double),
-                               layout: (stored["layout"] as? String).flatMap(ReadingLayout.init(rawValue:)), title: stored["title"] as? String, bookmark: stored["bookmark"] as? Data, pageLabel: stored["pageLabel"] as? String)
+                               layout: (stored["layout"] as? String).flatMap(ReadingLayout.init(rawValue:)), title: stored["title"] as? String, bookmark: stored["bookmark"] as? Data, pageLabel: stored["pageLabel"] as? String, sidebar: stored["sidebar"] as? String, panelWidth:finite(stored["panelWidth"] as? Double))
     }
 
     /// Stored as a plain dictionary under "KongFolio.progress.<path>" in KongFolio's preferences; KongSeek reads
@@ -109,6 +111,8 @@ struct ReadingProgress: Equatable, Codable {
         if let title { stored["title"] = title }
         if let bookmark { stored["bookmark"] = bookmark }
         if let pageLabel { stored["pageLabel"] = pageLabel }
+        if let sidebar { stored["sidebar"] = sidebar }
+        if let panelWidth, panelWidth.isFinite { stored["panelWidth"] = panelWidth }
         defaults.set(stored, forKey: Self.key(path))
         let canonical = Self.canonicalPath(path)
         if canonical != path { defaults.set(stored, forKey: Self.key(canonical)) }
@@ -203,7 +207,9 @@ extension Workspace {
         if capture { captureReadingPosition(scheduleSave: false) }
         var record = ReadingProgress.load(path: path, defaults: readingDefaults)
         record.last = selection; record.pages = count; if updateDate { record.date = Date() }; record.title = displayName
-        record.pageLabel = page.flatMap { ReadingServices.pageLabel($0,index:selection) }
+        record.pageLabel = printedPageLabel(selection)
+        record.sidebar = sidebarTab.rawValue
+        record.panelWidth = bookSidebarWidth
         record.x = readingPoint.map { Double($0.x) }; record.y = readingPoint.map { Double($0.y) }
         record.scale = readingScale; record.layout = readingLayout
         if record.bookmark == nil, readingBookmarkTask == nil {

@@ -126,6 +126,14 @@ import UniformTypeIdentifiers
             resetPDFSearch()
         }
     }
+    var closeClock: Double?
+    var closeSample = ReaderCloseSample(pages:0,sizeMB:0)
+    var pageRenderer: ReaderPageRenderer?
+    var thumbnailWarmup: Task<Void,Never>?
+    @Published var trail = ReadingTrail()
+    var pendingReaderPane: String?
+    var pendingReaderWidth: Double?
+    var bookSidebarWidth = 240.0
     var searchGeneration = UUID()
     var revealedSearchHit: SearchHit?
     @Published var recentFiles: [String] = []
@@ -636,6 +644,7 @@ import UniformTypeIdentifiers
     func thumbnailKey(_ index: Int) -> String { "\(layoutRevision)-\(index)-\(pageVersions[index] ?? 0)" }
 
     func releaseDisplayCaches() {
+        thumbnailWarmup?.cancel(); thumbnailWarmup = nil; pageRenderer = nil
         displayCache = nil
         thumbnails.clear()
     }
@@ -799,21 +808,26 @@ import UniformTypeIdentifiers
                 searchResume = PDFSearchResume(query:search,executedQuery:searchResults.first?.query ?? (searchTask != nil ? search : nil),page:hit?.page,range:hit?.range,strips:hit?.strips)
             }
         } else { searchResume = nil }
-        readingAnnotationTask?.cancel();readingAnnotationTask = nil
+        let progressClock = ReaderCloseSample.now()
         autoTask?.cancel(); autoTask = nil
         saveReadingRecord()
+        stopReaderWork()
+        closeSample.progressMS = ReaderCloseSample.ms(progressClock)
+        if !keepingSource { trail = ReadingTrail() }
         autoTask?.cancel(); autoTask = nil
         if !keepingSource { readingBatchEntryID = nil }
-        progressTask?.cancel(); readingSaveTask?.cancel(); readingBookmarkTask?.cancel(); readingBookmarkTask = nil
-        try? persistWordDraft()
-        try? persistTableDrafts()
+        let draftsClock = ReaderCloseSample.now()
+        if keepingSource {
+            do { try persistWordDraft(); try persistTableDrafts() }
+            catch { recoveryStatus = "草稿另存失败，请检查恢复副本。" + error.localizedDescription }
+        }
+        closeSample.draftsMS += ReaderCloseSample.ms(draftsClock)
         tableDrafts = []; pendingTableDraftID = nil
         wordOptions.editedBlocks = nil; wordOptions.blockBaselines = nil; wordOptions.editedSourceDigest = nil; wordOptions.editedText = nil; wordOptions.editedFromRevision = nil; wordDraftDigest = nil
         saveConflict = false; fileBaseline = nil; lastVerifiedDocumentSave = nil; error = nil
         directSaveTask?.cancel()
-        searchTask?.cancel(); searchTask = nil; estimateTask?.cancel(); estimateTask = nil
         snapshotInFlight?.task.cancel(); snapshotInFlight = nil
-        progressTask = nil; readingSaveTask = nil; directSaveTask = nil; rulerTask?.cancel(); rulerTask = nil
+        directSaveTask = nil
         splitPartner = nil; activeEdition = nil; synchronizedSelection = nil
         outlineCandidates = []; outlineCandidatesChosen = []; ocrDoubtful = []; compressScan = nil; searchCursor = nil
         pendingWordPreviewPage = nil; if !keepingSource { pendingReadingLayout = nil }; journalSourceIdentity = nil; progressLoadedFor = nil
@@ -874,6 +888,7 @@ import UniformTypeIdentifiers
     }
 
     private func applyPendingView() {
+        restoreBookPanel()
         if let layout = pendingReadingLayout { readingLayout = layout; pendingReadingLayout = nil }
         if let position = pendingView {
             pendingView = nil
@@ -883,6 +898,7 @@ import UniformTypeIdentifiers
             readingScale = position.scale
             navigationToken = UUID()
         }
+        if searchResume != nil { resumePDFSearchIfNeeded() }
         if let reveal = pendingReveal {
             pendingReveal = nil
             revealWhenReady(reveal)
@@ -921,8 +937,13 @@ import UniformTypeIdentifiers
         guard !busy else { status = "请等待任务完成或点击取消任务"; return false }
         if dirty { guard confirmReplace() else { return false } }
         guard !saving, unloadWorker == nil else { status = "正在完成保存，请稍候"; return false }
+        startCloseSample()
+        defer { closeClock = nil }
         autoTask?.cancel()
         do {
+            let beforeDrafts = ReaderCloseSample.now()
+            if !discarded { try persistWordDraft(); try persistTableDrafts() }
+            closeSample.draftsMS = ReaderCloseSample.ms(beforeDrafts)
             if !closePrepared, projectURL == nil, let sourceURL, sourceURL.pathExtension.lowercased() == "pdf", hasPrivateReadingData {
                 try baseline(for: sourceURL).verify(sourceURL)
                 try ReadingDocumentStore.write(snapshot(), source: sourceURL, storage: storage)
@@ -935,7 +956,12 @@ import UniformTypeIdentifiers
             return false
         }
         let closed = title
+        let oldDocument = document
+        if let start = closeClock { closeSample.saveMS = max(0,ReaderCloseSample.ms(start) - closeSample.draftsMS) }
+        let release = ReaderCloseSample.now()
         clearDocument(keepingSource: false)
+        closeSample.releaseMS = max(0,ReaderCloseSample.ms(release) - closeSample.progressMS)
+        finishCloseSample(oldDocument)
         status = "已关闭“\(closed)”"
         return true
     }

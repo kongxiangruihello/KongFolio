@@ -32,6 +32,10 @@ extension Workspace {
                 citation.publication = ReadingPublication053(periodical:metadata.periodical,
                     issue:[metadata.volume,metadata.issue].filter{!$0.isEmpty}.joined(separator:" · "),published:metadata.year)
             }
+            if citation.publication == nil {
+                let imprint = [bibliography.publisher, bibliography.year].filter { !$0.isEmpty }.joined(separator:"，")
+                if !imprint.isEmpty { citation.publication = ReadingPublication053(published:imprint) }
+            }
             let identity = ReadingDocumentRegistry053.shared(storage).identity(path,digest:fileBaseline?.digest)
             citation.tracking = ReadingSourceIdentity053(documentID:identity.id,capturedPage:max(0,i),
                 pageFingerprint:pageIdentity053(max(0,i)),capturedPageLabel:label,

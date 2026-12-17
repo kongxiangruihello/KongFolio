@@ -8,7 +8,14 @@ struct ReadingRuntimeSettings: View {
     @State private var idle = 60
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
-            Text("启动恢复与阅读内存").font(.headline)
+            HStack {
+                Text("启动恢复与阅读内存").font(.headline)
+                Spacer()
+                Button("运行状态与诊断…") {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.3) { store.showReaderCenter = true }
+                }
+            }
             Picker("下次启动",selection:$policy) { ForEach(ReadingLaunchPolicy.allCases,id:\.self) { Text($0.rawValue).tag($0) } }
             Text("未恢复的标签页可稍后逐本打开；异常退出时始终先检查恢复副本，避免覆盖未保存内容。").font(.caption).foregroundStyle(.secondary)
             if !store.startupEntries.isEmpty { Button("选择恢复暂存的 \(store.startupEntries.count) 个标签页…") { dismiss();DispatchQueue.main.asyncAfter(deadline:.now()+0.2) { store.showStartupReview = true } } }

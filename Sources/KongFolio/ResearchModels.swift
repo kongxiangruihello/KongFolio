@@ -8,6 +8,12 @@ struct ReadingGroup: Codable, Identifiable {
         var layout: ReadingLayout
         var partner: Int?
         var sync = false
+        var query: String?
+        var matchPage: Int?
+        var range: NSRange?
+        var strips: [CGRect]?
+        var pane: String?
+        var panelWidth: Double?
     }
     var id = UUID()
     var name: String

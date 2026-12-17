@@ -5,6 +5,7 @@ import PDFKit
 enum ReadingDocumentStore {
     struct Record: Codable {
         var version = 1
+        var ocrKey: String?
         var digest: String
         var reading: ReadingState?
         var signatures: [Int: SignatureEditArchive]?
@@ -39,9 +40,13 @@ enum ReadingDocumentStore {
     static func write(_ archive: ProjectArchive, source: URL, storage: URL, verifiedDigest: String? = nil) throws {
         let target = location(source, storage: storage)
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let next = Record(archive, verifiedDigest: verifiedDigest)
-        if let oldBytes = try? Data(contentsOf: target) {
+        var next = Record(archive, verifiedDigest: verifiedDigest)
+        var previousRecord: Record?
+        if FileManager.default.fileExists(atPath:target.path) {
+            let oldBytes = try Data(contentsOf: target)
             let old = try? JSONDecoder().decode(Record.self, from: oldBytes)
+            previousRecord = old
+            if let old, old.version > 2 { throw FolioError(message:"阅读资料由更高版本保存，已暂停写入") }
             if old?.digest != next.digest {
                 let previous = old == nil
                     ? target.deletingLastPathComponent().appendingPathComponent(target.deletingPathExtension().lastPathComponent + "-损坏记录-" + UUID().uuidString + ".json")
@@ -49,6 +54,7 @@ enum ReadingDocumentStore {
                 try oldBytes.write(to: previous, options: .atomic)
             }
         }
+        try separateOCR(&next, at:target, previous:previousRecord)
         try JSONEncoder().encode(next).write(to: target, options: .atomic)
     }
     static func relink(from old: URL, to new: URL, storage: URL) throws {
@@ -58,14 +64,22 @@ enum ReadingDocumentStore {
               let bytes = try? Data(contentsOf: previous), let value = try? JSONDecoder().decode(Record.self, from: bytes),
               value.digest == OCRPageCache.digest(try Data(contentsOf: new)) else { return }
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let key = value.ocrKey {
+            _ = try payload(previous,key:key)
+            let blob = try blobURL(target,key)
+            try FileManager.default.createDirectory(at:blob.deletingLastPathComponent(),withIntermediateDirectories:true)
+            if !FileManager.default.fileExists(atPath:blob.path) { try FileManager.default.copyItem(at:blobURL(previous,key),to:blob) }
+            _ = try payload(target,key:key)
+        }
         try bytes.write(to: target, options: .atomic)
     }
     /// A changed original must not receive page-specific records belonging to an older version.
-    static func read(source: URL, pdf: Data, storage: URL) throws -> ProjectArchive? {
-        let target = location(source, storage: storage), digest = OCRPageCache.digest(pdf)
+    static func read(source: URL, pdf: Data, storage: URL, verifiedDigest: String? = nil) throws -> ProjectArchive? {
+        let target = location(source, storage: storage), digest = verifiedDigest ?? OCRPageCache.digest(pdf)
         if FileManager.default.fileExists(atPath: target.path) {
-            let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: target))
-            guard record.version == 1, record.digest == digest else { throw FolioError(message: "原 PDF 已有变化，旧书签和校对资料已保留，未套用到新页面；可在版本历史中查看。") }
+            var record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: target))
+            guard record.digest == digest else { throw FolioError(message: "原 PDF 已有变化，旧书签和校对资料已保留，未套用到新页面；可在版本历史中查看。") }
+            try hydrate(&record, at:target)
             return try record.archive(pdf: pdf, source: source)
         }
         // Recover metadata saved by 0.37 and earlier, but only when the exact on-disk version matches.

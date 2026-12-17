@@ -9,6 +9,7 @@ extension Workspace {
         guard index >= 0, index < count else { return }
         if showsPageThumbnails, !readingReference, index == selection, selectedPages == [index],
            modifiers.intersection([.shift, .command]).isEmpty { return }
+        if modifiers.isEmpty && (index != selection || readingReference) { rememberJump() }
         if readingReference { beginReadingReference() }
         else { browsingReadingReference = false }
         if modifiers.contains(.shift) {

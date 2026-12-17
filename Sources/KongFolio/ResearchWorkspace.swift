@@ -5,9 +5,15 @@ extension WorkspaceStore {
     func captureReadingGroup(name: String) throws {
         let workspaces = tabs.compactMap(\.workspace).filter { $0.historySource != nil }
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty, !workspaces.isEmpty else { throw FolioError(message: "请打开书籍并输入阅读组名称") }
-        let books = workspaces.map { w in ReadingGroup.Book(path: w.historySource!.path,
-            position: w.count > 0 ? w.currentViewPosition() : w.pendingView ?? ViewPosition(selection: 0), layout: w.readingLayout,
-            partner: w.splitPartner.flatMap { partner in workspaces.firstIndex { $0.id == partner.id } }, sync: w.splitSync) }
+        let books = workspaces.map { w -> ReadingGroup.Book in
+            let hit = w.searchCursor.flatMap { w.searchResults.indices.contains($0) ? w.searchResults[$0] : nil }
+            return ReadingGroup.Book(path: w.historySource!.path,
+            position: w.count > 0 ? w.currentViewPosition() : w.pendingView ?? ViewPosition(selection: 0), layout: w.pendingReadingLayout ?? w.readingLayout,
+            partner: w.splitPartner.flatMap { partner in workspaces.firstIndex { $0.id == partner.id } }, sync: w.splitSync,
+            query:w.search.isEmpty ? w.searchResume?.query : w.search,
+            matchPage:hit?.page ?? w.searchResume?.page, range:hit?.range ?? w.searchResume?.range,
+            strips:hit?.strips ?? w.searchResume?.strips, pane:w.sidebarTab.rawValue,panelWidth:w.bookSidebarWidth)
+        }
         let group = ReadingGroup(name: name, books: books, selected: workspaces.firstIndex { $0.id == selectedID } ?? 0)
         try research.update { $0.groups.append(group) }
     }
@@ -29,13 +35,16 @@ extension WorkspaceStore {
             w.pendingView = book.position; w.pendingReadingLayout = book.layout
             restored.append(w)
         }
+        arrangeRestoredBooks(restored)
         for (i, book) in group.books.enumerated() {
+            restored[i].restoreGroupSearch(book)
             if let partner = book.partner, restored.indices.contains(partner), partner != i { restored[i].splitPartner = restored[partner]; restored[i].splitSync = book.sync
                 restored[i].splitOffset = group.books[partner].position.selection - book.position.selection
                 restored[i].activeEdition = research.state.editions.first { ($0.leftPath == book.path && $0.rightPath == group.books[partner].path) || ($0.rightPath == book.path && $0.leftPath == group.books[partner].path) } }
         }
         let selected = restored[min(max(0,group.selected),restored.count-1)]
-        select(selected.id); selected.splitPartner?.ensureLoaded()
+        select(selected.id); selected.ensureLoaded(); selected.splitPartner?.ensureLoaded()
+        if group.books.indices.contains(group.selected), group.books[group.selected].query != nil { pdfSearchWorkspaceID = selected.id }
     }
     func closeReadingGroup(_ group: ReadingGroup) async -> Bool {
         let paths = Set(group.books.map(\.path))

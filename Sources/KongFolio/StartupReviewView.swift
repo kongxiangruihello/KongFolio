@@ -27,6 +27,10 @@ struct StartupReviewView: View {
                     }.padding(.vertical,4)
                 }
             }
+            Button("检查未保存草稿和冲突副本…") {
+                store.deferStartupReview()
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.3) { store.showRecoveryCenter = true }
+            }
             Text(message).foregroundStyle(.red)
             HStack { Button("稍后恢复") { store.deferStartupReview() }; Button("本次不恢复，保留副本") { do { try store.skipStartupEntries() } catch { message = error.localizedDescription } } }
         }.padding(20).adaptiveSheet(width:700,height:500)

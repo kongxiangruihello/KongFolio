@@ -140,7 +140,12 @@ struct ContentView: View {
                     inspector
                 }.frame(minWidth:220,idealWidth:290,maxWidth:340)
             } else if !isHome, !workspace.showsPageThumbnails, LayoutMetrics.showsSidebar(preferred:showSidebar,width:width) {
-                sidebar.frame(minWidth:180,idealWidth:240,maxWidth:300)
+                sidebar.frame(minWidth:180,idealWidth:workspace.bookSidebarWidth,maxWidth:300)
+                    .background(GeometryReader { bounds in
+                        Color.clear.onChange(of:bounds.size.width,initial:true) { _,width in
+                            if width >= 180, width <= 300 { workspace.bookSidebarWidth = width }
+                        }
+                    })
             }
             if !isHome, !workspace.showsPageThumbnails, boardShown(width: width), let board = workspace.store?.board { BoardView(board: board, workspace: workspace).frame(minWidth: 280, idealWidth: 380, maxWidth: .infinity) }
             ZStack {

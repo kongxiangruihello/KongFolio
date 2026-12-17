@@ -53,6 +53,14 @@ import KongFolioUpdateKit
                 Button("关闭标签页") { store.closeActive() }.keyboardShortcut("w", modifiers: [.command, .shift]).disabled(!store.canCloseActive)
             }
             CommandMenu("阅读") {
+                Button("返回上一处") { store.commandWorkspace?.followTrail(backward:true) }
+                    .keyboardShortcut("[",modifiers:[.command,.option]).disabled(store.commandWorkspace?.trail.back.isEmpty != false)
+                Button("前往下一处") { store.commandWorkspace?.followTrail(backward:false) }
+                    .keyboardShortcut("]",modifiers:[.command,.option]).disabled(store.commandWorkspace?.trail.forward.isEmpty != false)
+                Button("复制当前页完整出处") { store.commandWorkspace?.copyBookReference() }.disabled(!store.canSearchPDF)
+                Button("搜索整个书架…") { store.searchWholeShelf() }
+                Button("阅读工作台与运行状态…") { store.showReaderCenter = true }
+                Divider()
                 Button("最近批阅…") { store.showReadingBatch = true }
                     .disabled(store.readingBatch == nil)
                 Button("搜索当前 PDF 正文") { store.findFromKeyboard() }

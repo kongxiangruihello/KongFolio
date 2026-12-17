@@ -244,6 +244,9 @@ import UniformTypeIdentifiers
             startupEntries = entries; startupSuspects = startup.interrupted; pendingStartupSelected = session.selected
             addWorkspace(); showStartupReview = true; return
         }
+        if startupSafetyEnabled && needsStartupReview && entries.isEmpty {
+            showRecoveryCenter = true
+        }
         let policy = ReadingLaunchPolicy(rawValue:readingDefaults.string(forKey:ReadingLaunchPolicy.key) ?? "") ?? .all
         let permitted = policy.entries(entries,selected:session.selected)
         startupEntries = entries.filter { !permitted.contains($0) }
@@ -360,6 +363,12 @@ import UniformTypeIdentifiers
 
     func closeSplit() { activeWorkspace?.splitPartner = nil; focusedID = selectedID }
 
+    func orderReaderTabs(_ positions:[Int], _ books:[Workspace]) {
+        var ordered = tabs
+        for (index,book) in zip(positions,books) { ordered[index] = .document(book) }
+        tabs = ordered
+        scheduleSessionSave()
+    }
     func selectNext() { step(1) }
     func selectPrevious() { step(-1) }
 
@@ -375,6 +384,9 @@ import UniformTypeIdentifiers
     @Published var maxLoadedTabs = 8 { didSet { readingDefaults.set(maxLoadedTabs, forKey: "KongFolio.maximumLoadedTabs"); trimLoadedTabs() } }
     @Published var memoryBudgetMB = 768 { didSet { readingDefaults.set(memoryBudgetMB, forKey: "KongFolio.memoryBudgetMB"); trimLoadedTabs() } }
     var memoryMonitor: DispatchSourceMemoryPressure?
+    let readerPerformance = ReaderPerformance()
+    @Published var showReaderCenter = false
+    let vault = ReaderVault()
     var diagnosticMonitor: ResponsivenessMonitor?
     private var coverPressure = false
 
@@ -383,18 +395,19 @@ import UniformTypeIdentifiers
     private func trimLoadedTabs(pressure: Bool = false) {
         let loaded = tabs.compactMap(\.workspace).filter { $0.count > 0 }
         let pressure = pressure || constrainedMemory
-        let share = max(1, memoryBudgetMB / (8 * max(1,loaded.count)))
+        let share = max(1, effectiveReaderBudget / (8 * max(1,loaded.count)))
         for w in loaded {
             w.thumbnails.constrain(pressure, shareMB: share)
             if pressure && w.id != selectedID { w.releaseDisplayCaches() }
         }
         if coverPressure != pressure {
             coverPressure = pressure
+            if pressure { ReadingDocumentStore.evictOCR() }
             Task { await LibraryCoverLoader.shared.constrain(pressure) }
         }
         var excess = loaded.count - (pressure ? 1 : maxLoadedTabs) - loaded.filter { $0.unloadWorker != nil }.count
         var bytes = loaded.reduce(0) { $0 + $1.estimatedResidentBytes }
-        let budget = max(64, memoryBudgetMB) * 1024 * 1024
+        let budget = max(64, effectiveReaderBudget) * 1024 * 1024
         let partners = Set(tabs.compactMap(\.workspace).compactMap { $0.splitPartner?.id })
         for workspace in loaded.filter({ $0.id != selectedID && $0.id != stagedShelfTab && !partners.contains($0.id) && $0.canUnload }).sorted(by: { $0.lastActive < $1.lastActive }) {
             guard excess > 0 || bytes > budget else { break }
@@ -565,7 +578,9 @@ import UniformTypeIdentifiers
                 guard !closingTabs.contains(id) else { return }
                 closingTabs.insert(id)
                 Task {
+                    workspace.startCloseSample()
                     let saved = await workspace.finishPendingSave()
+                    if !saved || workspace.dirty || workspace.saving { workspace.closeClock = nil }
                     closingTabs.remove(id)
                     guard saved, !workspace.dirty, !workspace.saving else { return }
                     finishClosing(id)
@@ -573,6 +588,7 @@ import UniformTypeIdentifiers
                 return
             }
             if workspace.count > 0 {
+                workspace.startCloseSample()
                 let position = workspace.currentViewPosition()
                 let entry = readingBatchEntry(for:workspace)
                 let isReading = !workspace.browsingReadingReference

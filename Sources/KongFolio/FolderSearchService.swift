@@ -91,7 +91,7 @@ enum FolderSearchService {
         var starts:[Int]=[]
         if let glyphs=page.glyphs,!ranges.isEmpty { var position=0;for glyph in glyphs { starts.append(position);position+=glyph.text.utf16.count } }
         return ranges.map { found in
-            let low=max(0,found.location-24),high=min(text.length,NSMaxRange(found)+48)
+            let low=max(0,found.location-96),high=min(text.length,NSMaxRange(found)+160)
             let snippet=text.substring(with:text.rangeOfComposedCharacterSequences(for:NSRange(location:low,length:high-low))).replacingOccurrences(of:"\n",with:" ")
             var strips:[CGRect]?
             if let glyphs=page.glyphs,let first=starts.firstIndex(of:found.location),let last=starts.lastIndex(where:{$0<NSMaxRange(found)}) {

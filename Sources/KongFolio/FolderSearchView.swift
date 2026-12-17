@@ -7,6 +7,7 @@ struct FolderSearchView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected: Set<UUID> = []
     @State private var showIssues = false
+    @State private var expandedContext = Set<UUID>()
     @State private var collapsed: Set<String> = []
     private var occupied: Bool { model.running || model.openingID != nil }
     private var chosen: [FolderSearchHit] { model.visibleResults.filter { selected.contains($0.id) } }
@@ -99,9 +100,15 @@ struct FolderSearchView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(result.url.lastPathComponent).font(.headline)
                 Text(result.category).font(.caption).foregroundStyle(.blue)
-                Text((result.textLine.map { "第 \($0) 行" } ?? "第 \(result.hit.page + 1) 页") + (result.hit.label.map { " · 印刷页码 \($0)" } ?? "")).font(.caption).foregroundStyle(.secondary)
+                Text((result.textLine.map { "第 \($0) 行" } ?? "第 \(result.hit.page + 1) 页") + ((store.research.label(path:result.url.path,page:result.hit.page) ?? result.hit.label).map { " · 印刷页码 \($0)" } ?? "")).font(.caption).foregroundStyle(.secondary)
             }
-            Text(SearchResultHighlight.text(result.hit.snippet,query:result.query)).lineLimit(3)
+            Text(SearchResultHighlight.text(result.hit.snippet,query:result.query))
+                .lineLimit(expandedContext.contains(result.id) ? nil : 3)
+            if result.hit.snippet.count > 70 {
+                Button(expandedContext.contains(result.id) ? "收起上下文" : "展开上下文") {
+                    if !expandedContext.insert(result.id).inserted { expandedContext.remove(result.id) }
+                }.buttonStyle(.link).font(.caption)
+            }
             Text(result.relativePath).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(result.url.path)
         }.padding(.vertical, 4).tag(result.id).onTapGesture(count: 2) { open(result) }
         .contextMenu {
