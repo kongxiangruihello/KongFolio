@@ -1,0 +1,8 @@
+{
+  "version": "0.63.0",
+  "workflow": 49941696015,
+  "systems": {
+    "macos-15": {"native":41,"read":1,"bookmark":3,"reopen":1,"growthMB":1},
+    "macos-26": {"native":7,"read":1,"bookmark":12,"reopen":5,"growthMB":1}
+  }
+}

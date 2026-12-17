@@ -49,7 +49,12 @@ final class ReaderScaleTests: XCTestCase {
         let rounds = min(5000,max(8,Int(ProcessInfo.processInfo.environment["KF_CLOSE_ROUNDS"] ?? "") ?? 8))
         let start = RuntimeMemory.residentMB()
         var peak = start
-        for i in 0..<rounds {
+        let hours = Int(ProcessInfo.processInfo.environment["KF_SOAK_HOURS"] ?? "") ?? 0
+        let soak = [8,24,72].contains(hours)
+        let until = ProcessInfo.processInfo.systemUptime + Double(soak ? hours : 0) * 3600
+        var i = 0
+        while i < rounds || ProcessInfo.processInfo.systemUptime < until {
+            try Task.checkCancellation()
             try autoreleasepool {
                 let w = try fixture.open(file,storage:root,slot:"scale-\(i)")
                 w.thumbnails.constrain(true,shareMB:2)
@@ -64,9 +69,17 @@ final class ReaderScaleTests: XCTestCase {
             }
             await Task.yield()
             peak = max(peak,RuntimeMemory.residentMB())
+            i += 1
+            if soak {
+                if i % 120 == 0 {
+                    print("KFSoak cycles=\(i) residentMB=\(RuntimeMemory.residentMB())")
+                    XCTAssertTrue(RuntimeMemory.residentMB() < start + 256)
+                }
+                try await Task.sleep(nanoseconds:2_000_000_000)
+            }
         }
         let end = RuntimeMemory.residentMB()
-        print("KFMemory rounds=\(rounds) startMB=\(start) peakMB=\(peak) endMB=\(end)")
+        print("KFMemory rounds=\(i) startMB=\(start) peakMB=\(peak) endMB=\(end)")
         XCTAssertTrue(end < start + 256)
     }
 

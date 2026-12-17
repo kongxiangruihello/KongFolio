@@ -817,7 +817,7 @@ import UniformTypeIdentifiers
         autoTask?.cancel(); autoTask = nil
         if !keepingSource { readingBatchEntryID = nil }
         let draftsClock = ReaderCloseSample.now()
-        if keepingSource {
+        if keepingSource || closeClock == nil {
             do { try persistWordDraft(); try persistTableDrafts() }
             catch { recoveryStatus = "草稿另存失败，请检查恢复副本。" + error.localizedDescription }
         }

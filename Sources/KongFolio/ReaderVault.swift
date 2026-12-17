@@ -148,47 +148,7 @@ enum ReaderInspection {
     func backup(_ store:WorkspaceStore, directory:URL, includeBooks:Bool, automatic:Bool = false) {
         run {
             do {
-                let root = store.storage, fm = FileManager.default
-                let target = directory.resolvingSymlinksInPath().standardizedFileURL
-                let base = root.resolvingSymlinksInPath().standardizedFileURL
-                guard target != base, !target.path.hasPrefix(base.path+"/"),
-                      fm.isWritableFile(atPath:target.path), try target.resourceValues(forKeys:[.isDirectoryKey]).isDirectory == true else {
-                    throw FolioError(message:"备份目录未连接、不可写或位于资料目录内。请重新选择目标。")
-                }
-                guard !store.journal.unreadable, store.library.error == nil, store.research.error == nil else {
-                    throw FolioError(message:"资料存在读取错误，已暂停备份，请先核对恢复副本")
-                }
-                if !automatic {
-                    for w in store.tabs.compactMap(\.workspace) where w.count > 0 && (w.dirty || w.saving || (!w.closePrepared && w.hasPrivateReadingData)) {
-                        guard !w.busy,w.historySource != nil,await w.finishPendingSave() else { throw FolioError(message:"请先保存文档 " + w.displayName) }
-                    }
-                    for note in store.tabs.compactMap(\.note) where note.dirty { try note.writeBackup() }
-                }
-                if store.board.hasContent { try store.board.writeBackup() }
-                guard ResearchDraftRegistry.shared.flush(storage:root) else { throw FolioError(message:"研究草稿尚未保存") }
-                try await store.library.flushReflections()
-                await store.journal.waitForMaintenance()
-                try await store.journal.flushForClose()
-                let library = store.library.catalog, research = store.research.state
-                let records = ReadingProgress.history(defaults:store.readingDefaults)
-                var progress = [String:Data]()
-                for item in records { progress[item.path] = try JSONEncoder().encode(item.progress) }
-                let snapshot = progress
-                let settings = try PersonalReadingBackup.settings(store.readingDefaults)
-                let name = "KongFolio-" + (automatic ? "每日-" : "手动-") + String(Int(Date().timeIntervalSince1970)) + "-" + String(UUID().uuidString.prefix(6)) + ".kfresearchbackup"
-                let file = target.appendingPathComponent(String(name))
-                try await self.background {
-                    let backup = try ResearchBackup.capture(storage:root,catalog:library,research:research,progress:snapshot,includeOriginals:includeBooks,settings:settings)
-                    try Task.checkCancellation()
-                    let temp = target.appendingPathComponent("." + UUID().uuidString + ".partial")
-                    defer { try? FileManager.default.removeItem(at:temp) }
-                    try backup.write(temp,expected:FileBaseline.capture(temp))
-                    let restored = try ResearchBackup.read(temp)
-                    try restored.validate()
-                    guard restored.catalog.books.count == library.books.count else { throw FolioError(message:"备份书目回读失败") }
-                    try Task.checkCancellation()
-                    try FileManager.default.moveItem(at:temp,to:file)
-                }
+                let file = try await self.writeBackup(store, directory:directory, includeBooks:includeBooks, automatic:automatic)
                 if automatic {
                     store.readingDefaults.set(Date(),forKey:Self.dateKey)
                     store.readingDefaults.removeObject(forKey:Self.errorKey)
@@ -199,5 +159,52 @@ enum ReaderInspection {
                 throw error
             }
         }
+    }
+    private func writeBackup(_ store: WorkspaceStore, directory:URL, includeBooks:Bool, automatic:Bool) async throws -> URL {
+        let root = store.storage, fm = FileManager.default
+        let target = directory.resolvingSymlinksInPath().standardizedFileURL
+        let base = root.resolvingSymlinksInPath().standardizedFileURL
+        guard target != base, !target.path.hasPrefix(base.path+"/"),
+              fm.isWritableFile(atPath:target.path), try target.resourceValues(forKeys:[.isDirectoryKey]).isDirectory == true else {
+            throw FolioError(message:"备份目录未连接、不可写或位于资料目录内。请重新选择目标。")
+        }
+        guard !store.journal.unreadable, store.library.error == nil, store.research.error == nil else {
+            throw FolioError(message:"资料存在读取错误，已暂停备份，请先核对恢复副本")
+        }
+        if !automatic {
+            for w in store.tabs.compactMap(\.workspace) where w.count > 0 && (w.dirty || w.saving || (!w.closePrepared && w.hasPrivateReadingData)) {
+                guard !w.busy,w.historySource != nil,await w.finishPendingSave() else { throw FolioError(message:"请先保存文档 " + w.displayName) }
+            }
+            for note in store.tabs.compactMap(\.note) where note.dirty { try note.writeBackup() }
+        }
+        if store.board.hasContent { try store.board.writeBackup() }
+        guard ResearchDraftRegistry.shared.flush(storage:root) else { throw FolioError(message:"研究草稿尚未保存") }
+        try await store.library.flushReflections()
+        await store.journal.waitForMaintenance()
+        try await store.journal.flushForClose()
+        let library = store.library.catalog, research = store.research.state
+        let records = ReadingProgress.history(defaults:store.readingDefaults)
+        var progress = [String:Data]()
+        for item in records { progress[item.path] = try JSONEncoder().encode(item.progress) }
+        let snapshot = progress
+        let settings = try PersonalReadingBackup.settings(store.readingDefaults)
+        let kind = automatic ? "每日" : "手动"
+        let stamp = Int(Date().timeIntervalSince1970)
+        let suffix = UUID().uuidString.prefix(6)
+        let name = "KongFolio-\(kind)-\(stamp)-\(suffix).kfresearchbackup"
+        let file = target.appendingPathComponent(name)
+        try await self.background { () throws -> Void in
+            let backup = try ResearchBackup.capture(storage:root,catalog:library,research:research,progress:snapshot,includeOriginals:includeBooks,settings:settings)
+            try Task.checkCancellation()
+            let temp = target.appendingPathComponent("." + UUID().uuidString + ".partial")
+            defer { try? FileManager.default.removeItem(at:temp) }
+            try backup.write(temp,expected:FileBaseline.capture(temp))
+            let restored = try ResearchBackup.read(temp)
+            try restored.validate()
+            guard restored.catalog.books.count == library.books.count else { throw FolioError(message:"备份书目回读失败") }
+            try Task.checkCancellation()
+            try FileManager.default.moveItem(at:temp,to:file)
+        }
+        return file
     }
 }

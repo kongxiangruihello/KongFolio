@@ -47,6 +47,10 @@ enum ReadingDocumentStore {
             let old = try? JSONDecoder().decode(Record.self, from: oldBytes)
             previousRecord = old
             if let old, old.version > 2 { throw FolioError(message:"阅读资料由更高版本保存，已暂停写入") }
+            if let old, old.version == 2 && (next.originals?.isEmpty ?? true) && (next.regions?.isEmpty ?? true) {
+                var checked = old
+                try hydrate(&checked,at:target)
+            }
             if old?.digest != next.digest {
                 let previous = old == nil
                     ? target.deletingLastPathComponent().appendingPathComponent(target.deletingPathExtension().lastPathComponent + "-损坏记录-" + UUID().uuidString + ".json")

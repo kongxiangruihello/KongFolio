@@ -24,7 +24,8 @@ struct ResearchBackup: Codable {
         let files = Dictionary(uniqueKeysWithValues:companions.map{($0.path,$0.digest)})
         for item in companions where item.path.hasPrefix("ReadingDocuments/") && item.path.hasSuffix(".json") {
             if let record = try? JSONDecoder().decode(ReadingDocumentStore.Record.self,from:item.bytes), let key = record.ocrKey {
-                let relative = String(item.path.dropLast(5)) + "/" + key + ".ocr"
+                let stem = item.path.hasSuffix(".previous.json") ? String(item.path.dropLast(14)) : String(item.path.dropLast(5))
+                let relative = stem + "/" + key + ".ocr"
                 guard files[relative] == key else { throw FolioError(message:"备份中缺少对应 OCR 资料") }
             }
         }
