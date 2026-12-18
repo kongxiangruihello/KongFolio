@@ -23,14 +23,17 @@ struct ReadingDeskView: View {
     @State private var highlightedExcerpt: UUID?
     @AppStorage("readingRecordsPageSize") private var pageSize = 10
     private var path:String? { store.commandWorkspace?.readingJournalPath }
-    @State private var hits:[ReadingDeskHit] = []
+    @State private var resultSource: ReadingDeskSourceFilter?
+    @State private var results: [ReadingDeskHit] = []
+    // Never display another book's rows while the current search is running.
+    private var hits: [ReadingDeskHit] { resultSource == sourceFilter ? results : [] }
+    private var excerptReturn: ExcerptReturn { ExcerptReturn(path:path) }
     @State private var homeSearchTarget: ReadingLibraryID?
     @State private var homeSearchSubmission = UUID()
     private var sourceFilter: ReadingDeskSourceFilter {
         if section == .notes && noteFilter == .independent { return .independent }
         let currentBookOnly = section == .notes ? noteFilter == .current : excerptsBookOnly
-        if currentBookOnly, let path { return .book(path) }
-        return .all
+        return currentBookOnly ? excerptReturn.source : .all
     }
     private struct RecordsRequest: Hashable {
         let revision: Int
@@ -65,11 +68,14 @@ struct ReadingDeskView: View {
         .task(id:searchRequest) {
             let request = searchRequest
             guard request.section == .notes || request.section == .excerpts else { return }
-            do { try await Task.sleep(nanoseconds:300_000_000) } catch { return }
+            if request.section != .excerpts || !request.query.isEmpty || !request.tag.isEmpty {
+                do { try await Task.sleep(nanoseconds:300_000_000) } catch { return }
+            }
             let result = await ReadingSearchWorker.shared.records(journal.state,query:request.query,notes:request.section == .notes,
                                                                   source:request.source,tag:request.tag,removed:request.removed,recent:request.recent)
             if !Task.isCancelled {
-                hits = result
+                results = result
+                resultSource = request.source
                 positionCapturedExcerpt(in:result)
                 if let target = homeSearchTarget {
                     homeSearchTarget = nil
@@ -132,7 +138,7 @@ struct ReadingDeskView: View {
     }
     private var records: some View {
         ReadingBrowserLayout(hasEditor:selectedRecord != nil,compact:compact,
-                             backTitle:section == .excerpts ? "返回全部摘录" : "返回记录列表",onBack:{
+                             backTitle:section == .excerpts ? excerptReturn.title : "返回记录列表",onBack:{
             if section == .notes { store.lastRightPanelNoteID = nil }
             if section == .excerpts {
                 excerptInList = nil
@@ -142,7 +148,8 @@ struct ReadingDeskView: View {
                 }
                 store.readingExcerptFeedback = nil
                 store.readingImageOCRRequest = nil
-                excerptsBookOnly = false
+                homeSearchTarget = nil
+                excerptsBookOnly = excerptReturn.currentOnly
                 query = ""
                 tag = ""
                 removed = false
@@ -666,4 +673,11 @@ struct ReadingRecordPicker: View {
         }.padding(18).adaptiveSheet(width:700,height:520,minimumWidth:360).onChange(of:query) { _,_ in page = 0 }
         .onChange(of:pageSize) { _,_ in page = 0 }.onChange(of:records.count) { _,_ in page = pagination.index }
     }
+}
+
+struct ExcerptReturn {
+    let path: String?
+    var currentOnly: Bool { path != nil }
+    var title: String { currentOnly ? "返回当前pdf的摘录" : "返回全部摘录" }
+    var source: ReadingDeskSourceFilter { path.map { .book($0) } ?? .all }
 }

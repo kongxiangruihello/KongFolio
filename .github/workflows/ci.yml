@@ -95,7 +95,7 @@ jobs:
         if: always()
         run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
 
-  release-v0650:
+  release-v0651:
     needs: macos
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
@@ -104,12 +104,12 @@ jobs:
       contents: write
       actions: read
     concurrency:
-      group: release-v0.65.0
+      group: release-v0.65.1
       cancel-in-progress: false
     env:
-      TAG: v0.65.0
-      VERSION: 0.65.0
-      BUILD_NUMBER: 161
+      TAG: v0.65.1
+      VERSION: 0.65.1
+      BUILD_NUMBER: 162
     steps:
       - uses: actions/checkout@v4
       - name: Check release version and tag
@@ -176,6 +176,7 @@ jobs:
           shasum -a 256 -c SHA256SUMS
           cat SHA256SUMS
           cat ReaderPerformance.json
+          gh release view v0.65.0 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.64.5 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.64.4 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.64.3 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
