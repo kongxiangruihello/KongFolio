@@ -48,7 +48,7 @@ jobs:
           export KF_SCAN_DIR="$RUNNER_TEMP/kf-scans"
           python3 scripts/reader-scans.py "$KF_SCAN_DIR"
           # Compare the previous isolated parser on this runner with identical synthetic inputs.
-          previous=b4799a2eda7fd22485545e0a4dd3aae9cc276c5f
+          previous=dd65bd43e33d505ba715ea3141ef7eb4016ea615
           git fetch --no-tags --depth=1 origin "$previous"
           git show "$previous:Sources/KongFolioPDFProbe/main.swift" > "$RUNNER_TEMP/main.swift"
           export KF_PREVIOUS_PROBE="$RUNNER_TEMP/old-probe"
@@ -87,7 +87,7 @@ jobs:
         if: always()
         run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
 
-  release-v0643:
+  release-v0644:
     needs: macos
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
@@ -96,12 +96,12 @@ jobs:
       contents: write
       actions: read
     concurrency:
-      group: release-v0.64.3
+      group: release-v0.64.4
       cancel-in-progress: false
     env:
-      TAG: v0.64.3
-      VERSION: 0.64.3
-      BUILD_NUMBER: 158
+      TAG: v0.64.4
+      VERSION: 0.64.4
+      BUILD_NUMBER: 159
     steps:
       - uses: actions/checkout@v4
       - name: Check release version and tag
@@ -168,6 +168,7 @@ jobs:
           shasum -a 256 -c SHA256SUMS
           cat SHA256SUMS
           cat ReaderPerformance.json
+          gh release view v0.64.3 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.64.2 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.64.1 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.64.0 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'

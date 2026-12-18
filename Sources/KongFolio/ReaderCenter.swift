@@ -78,11 +78,15 @@ struct ReaderCenter: View {
                         Spacer()
                         Text(row.reused ? "内容一致，复用检查" : "逐页检查").foregroundStyle(.secondary)
                     }
-                    Text("准备及排队 \(row.prepareMS) ms    读取及指纹 \(row.fileMS) ms    检查 \(row.checkMS) ms")
-                    Text("阅读资料 \(row.recordsMS) ms    载入文档 \(row.loadMS) ms    首次布局 " + (row.firstLayoutMS.map { "\($0) ms" } ?? "未记录"))
+                    Text("准备及排队 \(row.prepareMS) ms    读取及指纹 \(row.fileMS) ms    继续检查 \(row.checkMS) ms")
+                    Text("资料收尾 \(row.recordsMS) ms    载入文档 \(row.loadMS) ms    首次布局 " + (row.firstLayoutMS.map { "\($0) ms" } ?? "未记录"))
+                    if let ms = row.previewMS { Text("预览就绪 \(ms) ms") }
+                    if let d = row.details {
+                        Text("书签等资料 \(d.metadataMS) ms    OCR \(d.ocrMS) ms    核对 \(d.validationMS) ms    历史 \(d.historyMS) ms    签名 \(d.signaturesMS) ms")
+                    }
                 }.font(.callout).monospacedDigit().padding(.vertical,3)
             }
-            Text("首次布局从打开请求开始计时，包含等待读取的时间。后台标签可能要到选中后才布局。").font(.caption)
+            Text("预览就绪和首次布局均从打开请求计时。阅读资料可与文件检查并行，资料收尾只计检查后仍需等待的时间。").font(.caption)
         }
     }
     private var closingList: some View {

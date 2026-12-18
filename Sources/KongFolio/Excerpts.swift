@@ -408,7 +408,7 @@ extension WorkspaceStore {
         let target: Workspace
         if !besideFront, let current = front, current.count == 0, !current.busy, current.sourceURL == nil, current.projectURL == nil { target = current } else { target = addWorkspace() }
         let url = URL(fileURLWithPath: source.path)
-        if url.pathExtension.lowercased() == "kongfolio" { target.projectURL = url } else { target.sourceURL = url }
+        target.stageReadingSource(url)
         target.beginReadingReference()
         target.pendingView = position
         target.pendingReveal = source

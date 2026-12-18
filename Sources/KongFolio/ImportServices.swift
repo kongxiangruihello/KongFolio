@@ -4,6 +4,14 @@ import UniformTypeIdentifiers
 import PDFKit
 
 enum ImportPayload { case project(ProjectArchive), documents([Data]) }
+struct ReadingLoadDetails: Codable {
+    var metadataMS = 0
+    var ocrMS = 0
+    var validationMS = 0
+    var historyMS = 0
+    var signaturesMS = 0
+}
+
 /// Prepared on the file reader worker, including hashes and private record validation.
 struct PreparedReading {
     var baseline: FileBaseline
@@ -11,13 +19,19 @@ struct PreparedReading {
     var signatures: [Int: SignatureEditArchive]
     var warning: String?
     var opening: ReaderOpenSample?
-    static func read(_ source: URL, bytes: Data, storage: URL, verified: FileBaseline? = nil) throws -> Self {
+    var details = ReadingLoadDetails()
+    static func read(_ source: URL, bytes: Data, storage: URL, verified: FileBaseline? = nil,
+                     verifiedPages: Int? = nil, prefetched: ReadingDocumentStore.Prefetch? = nil) throws -> Self {
+        var details = ReadingLoadDetails()
         let baseline = try verified ?? FileBaseline.capture(source, data: bytes)
         var companion: ProjectArchive?, warning: String?
-        do { companion = try ReadingDocumentStore.read(source: source, pdf: bytes, storage: storage, verifiedDigest: baseline.digest) }
+        do { companion = try ReadingDocumentStore.read(source: source, pdf: bytes, storage: storage, verifiedDigest: baseline.digest,
+                                                        verifiedPages:verifiedPages,prefetched:prefetched,details:&details) }
         catch { warning = error.localizedDescription }
-        let signatures = companion?.signatureEdits ?? SignaturePersistence.read(pdf: source, bytes: bytes, storage: storage)
-        return Self(baseline: baseline, companion: companion, signatures: signatures, warning: warning)
+        let start = ReaderCloseSample.now()
+        let signatures = companion?.signatureEdits ?? SignaturePersistence.read(pdf: source, bytes: bytes, storage: storage,verifiedDigest:baseline.digest)
+        details.signaturesMS = ReaderCloseSample.ms(start)
+        return Self(baseline: baseline, companion: companion, signatures: signatures, warning: warning, details:details)
     }
 }
 enum ImportServices {
@@ -55,12 +69,20 @@ extension Workspace {
             StartupProtection(storage:storage).trackImport(importGeneration,path:nil)
         }
         importGeneration = UUID()
+        openingPreview = nil
         let cancel = cancelAuxiliary;cancelAuxiliary = nil;cancel?()
         isImporting = false;busy = false;progress = 0;taskLabel = "";status = "已取消读取，可关闭或重试"
+    }
+    func receivePreview(_ bytes: Data, page: Int, generation: UUID, start: Double) {
+        guard isImporting, importGeneration == generation, !Task.isCancelled, count == 0,
+              (pendingView?.selection ?? pendingReveal?.page ?? page) == page,
+              let image = NSImage(data:bytes) else { return }
+        openingPreview = OpeningPreview(page:page,image:image,elapsedMS:ReaderCloseSample.ms(start))
     }
     func startImport(_ urls:[URL],insert:Bool) {
         let openStart = ReaderCloseSample.now()
         pendingOpenLayout = nil
+        openingPreview = nil
         store?.recordActivity("准备打开文件")
         let generation = UUID();importGeneration = generation
         let protection = store?.startupSafetyEnabled == true ? StartupProtection(storage:storage) : nil
@@ -69,7 +91,14 @@ extension Workspace {
         isImporting = true;busy = true;progress = 0;taskLabel = "读取文件…"
         let root = storage
         let prepare = prepareImportFiles
-        let worker = Task.detached { () async throws -> (ImportPayload,PreparedReading?) in
+        let previewIndex: Int? = {
+            guard !insert, count == 0, urls.count == 1, urls[0].pathExtension.lowercased() == "pdf" else { return nil }
+            if let page = pendingView?.selection ?? pendingReveal?.page { return page }
+            guard AppInterface.resumeReading else { return 0 }
+            let progress = ReadingProgress.load(path:urls[0].path,defaults:readingDefaults)
+            return progress.resumePosition(pageCount:progress.pages)?.selection ?? 0
+        }()
+        let worker = Task.detached(priority:.userInitiated) { () async throws -> (ImportPayload,PreparedReading?) in
             for url in urls where ShelfFileStatus.read(url) == .missing { throw ReadingOpenFailure.missing }
             let fromCloud = urls.contains { ShelfFileStatus.read($0) == .cloud }
             do {
@@ -82,13 +111,27 @@ extension Workspace {
             await MainActor.run { [weak self] in guard let self,self.importGeneration == generation else { return };self.taskLabel = "正在解析文件…";self.store?.recordActivity("正在解析 PDF 或文档") }
             if !insert, urls.count == 1, urls[0].pathExtension.lowercased() == "pdf" {
                 let prepareMS = ReaderCloseSample.ms(openStart)
-                let pdf = try PDFCheckCache.shared.read(urls[0])
+                let file = urls[0]
+                var preview: Task<Void,Never>?
+                if let page = previewIndex, let size = try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize,
+                   size >= 8 * 1_048_576, size >= 96 * 1_048_576 || !PDFCheckCache.shared.mayReuse(size:size) {
+                    preview = Task.detached(priority:.userInitiated) { [weak self] in
+                        guard let bytes = try? PDFImportProbe053.preview(file,page:page), !Task.isCancelled else { return }
+                        await self?.receivePreview(bytes,page:page,generation:generation,start:openStart)
+                    }
+                }
+                defer { preview?.cancel() }
+                async let prefetch = ReadingDocumentStore.prefetch(file,storage:root)
+                let pdf = try PDFCheckCache.shared.read(file)
                 try Task.checkCancellation()
                 let records = ReaderCloseSample.now()
-                var reading = try PreparedReading.read(urls[0],bytes:pdf.bytes,storage:root,verified:pdf.baseline)
+                let prefetched = await prefetch
+                try Task.checkCancellation()
+                var reading = try PreparedReading.read(file,bytes:pdf.bytes,storage:root,verified:pdf.baseline,
+                                                       verifiedPages:pdf.pages,prefetched:prefetched)
                 reading.opening = ReaderOpenSample(pages:pdf.pages,sizeMB:pdf.bytes.count / 1_048_576,
                     reused:pdf.reused,prepareMS:prepareMS,fileMS:pdf.fileMS,checkMS:pdf.checkMS,
-                    recordsMS:ReaderCloseSample.ms(records))
+                    recordsMS:ReaderCloseSample.ms(records),details:reading.details)
                 try Task.checkCancellation()
                 return (.documents([pdf.bytes]),reading)
             }
@@ -101,12 +144,15 @@ extension Workspace {
             do {
                 let (payload,reading) = try await worker.value;try Task.checkCancellation()
                 guard importGeneration == generation,!worker.isCancelled else { return }
+                let previewMS = openingPreview?.elapsedMS
+                openingPreview = nil
                 isImporting = false;busy = false;cancelAuxiliary = nil
                 store?.recordActivity("载入已解析的文档")
                 let started = ProcessInfo.processInfo.systemUptime
                 load(urls,insert:insert,prepared:payload,reading:reading)
                 let duration = ProcessInfo.processInfo.systemUptime - started
                 if var sample = reading?.opening, count == sample.pages, importGeneration == generation {
+                    sample.previewMS = previewMS
                     sample.loadMS = ReaderCloseSample.ms(started)
                     sample.readyMS = ReaderCloseSample.ms(openStart)
                     store?.readerPerformance.recordOpen(sample)
@@ -119,6 +165,7 @@ extension Workspace {
                 }
             } catch {
                 guard importGeneration == generation else { return }
+                openingPreview = nil
                 isImporting = false;busy = false;cancelAuxiliary = nil
                 if FolioCancellation.matches(error) { status = "已取消导入" } else { recordError(error); if !insert { store?.recordBatchLoad(self,error:error) } }
             }

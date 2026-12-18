@@ -47,3 +47,4 @@ if __name__ == '__main__':
         make(root / f'scan-{size}.pdf', count, size)
     make(root / 'open-text.pdf', 427, 12, text_layer=True)
     make(root / 'open-image.pdf', 427, 427)
+    make(root / 'open-mixed.pdf', 427, 592, text_layer=True)

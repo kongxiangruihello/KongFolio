@@ -15,6 +15,20 @@ enum PDFImportProbe053 {
         let bytes=try Data(contentsOf:output)
         guard SignatureImage.loadData(bytes) != nil else { throw FolioError(message:"来源区域图片无法解码") };return bytes
     }
+    /// The optional raster preview is isolated from both the app and the
+    /// validator. A slow or broken page must never hold up the real import.
+    static func preview(_ source: URL, page: Int) throws -> Data {
+        guard let helper = executable, page >= 0 else { throw ReadingOpenFailure.malformed }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("KongFolio-preview-" + UUID().uuidString)
+        try fm.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        defer { try? fm.removeItem(at:dir) }
+        let output = dir.appendingPathComponent("page.png")
+        try run(helper,arguments:["--preview",source.path,output.path,String(page)],timeout:4)
+        try Task.checkCancellation()
+        return try Data(contentsOf:output)
+    }
+
     static var executable:URL? {
         let bundled=Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/KongFolioPDFProbe")
         let sibling=URL(fileURLWithPath:CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("KongFolioPDFProbe")
@@ -25,20 +39,21 @@ enum PDFImportProbe053 {
         }
         return candidates.first{FileManager.default.isExecutableFile(atPath:$0.path)}
     }
-    static func inspect(_ source:URL,timeout:TimeInterval=45,helper:URL? = nil)throws->Result {
+    static func inspect(_ source:URL,timeout:TimeInterval=45,helper:URL? = nil,duringInspection:(() throws -> Void)? = nil)throws->Result {
         guard let helper=helper ?? executable else { throw FolioError(message:"PDF 检查组件缺失，请重新安装完整版本") }
         let output=FileManager.default.temporaryDirectory.appendingPathComponent("KongFolio-probe-"+UUID().uuidString+".json")
         defer { try? FileManager.default.removeItem(at:output) }
-        try run(helper,arguments:[source.path,output.path],timeout:timeout)
+        try run(helper,arguments:[source.path,output.path],timeout:timeout,duringInspection:duringInspection)
         let result=try JSONDecoder().decode(Result.self,from:Data(contentsOf:output))
         guard result.pages>0,result.digest.count==64 else { throw FolioError(message:"PDF 检查结果无效") };return result
     }
-    private static func run(_ helper:URL,arguments:[String],timeout:TimeInterval)throws {
+    private static func run(_ helper:URL,arguments:[String],timeout:TimeInterval,duringInspection:(() throws -> Void)? = nil)throws {
         let child=Process();child.executableURL=helper;child.arguments=arguments
         child.standardOutput=FileHandle.nullDevice;child.standardError=FileHandle.nullDevice
         try Task.checkCancellation();try child.run()
         defer { if child.isRunning { kill(child.processIdentifier,SIGKILL);child.waitUntilExit() } }
         let deadline=Date().addingTimeInterval(timeout)
+        try duringInspection?()
         while child.isRunning {
             try Task.checkCancellation()
             if Date()>=deadline { child.terminate();throw FolioError(message:"这份 PDF 解析超过时限，已跳过；可以继续阅读其他文件") }

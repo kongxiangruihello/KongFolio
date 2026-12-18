@@ -301,6 +301,18 @@ import UniformTypeIdentifiers
     var annotationResourceDocuments: [PDFDocument] = []
     var future: [UndoEntry] = []
     var isImporting = false
+    @Published var openingPreview: OpeningPreview?
+
+    /// Setting the address of an empty reader must not synchronously hash the
+    /// entire book in the URL observers. Only the checked import sets a baseline.
+    func stageReadingSource(_ url: URL) {
+        guard count == 0 else { return }
+        restoringBaseline = true
+        defer { restoringBaseline = false }
+        fileBaseline = nil
+        if url.pathExtension.lowercased() == "kongfolio" { projectURL = url }
+        else { sourceURL = url }
+    }
     var activeJob: Task<JobResult, Error>?
     var lastJob: JobSpec?
     var ocrChain: OCRChain?

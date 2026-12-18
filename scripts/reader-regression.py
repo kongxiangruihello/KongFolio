@@ -62,14 +62,20 @@ if sorted(int(n) for n, _ in edits) != list(range(1,21)):
 times = sorted(int(ms) for _,ms in edits)
 results['bookmark_edit_median'] = statistics.median(times)
 results['bookmark_edit_p95'] = times[18]
-for kind in ('text','image'):
+for kind in ('text','image','mixed'):
     for mode in ('previous','first','repeat'):
         samples = re.findall(r'^KFOpen427 kind=' + kind + r' mode=' + mode +
-            r' trial=(\d+) verify_ms=(\d+) ready_ms=(\d+) layout_ms=(\d+)', log, re.M)
+            r' trial=(\d+) verify_ms=(\d+) ready_ms=(\d+) layout_ms=(\d+) work_ms=(\d+) preview_ms=(\d+)', log, re.M)
         if sorted(int(row[0]) for row in samples) != [1,2,3]:
             sys.exit('Missing or duplicate 427-page sample ' + kind + ' ' + mode)
-        for index, metric in enumerate(('verify','ready','layout'),start=1):
-            if mode == 'previous' and index != 1:
+        for index, metric in enumerate(('verify','ready','layout','work','preview'),start=1):
+            if mode == 'previous' and index not in (1,4):
+                continue
+            if metric == 'preview':
+                shown = [int(row[index]) for row in samples if int(row[index]) > 0]
+                results[f'open427_{kind}_{mode}_previews'] = len(shown)
+                if shown:
+                    results[f'open427_{kind}_{mode}_preview'] = statistics.median(shown)
                 continue
             results[f'open427_{kind}_{mode}_{metric}'] = statistics.median(int(row[index]) for row in samples)
 lines = ['### Reader performance · ' + osname, '', '| Metric | Reference ' + reference['version'] + ' | Current |', '|---|---:|---:|']

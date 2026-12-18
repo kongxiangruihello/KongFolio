@@ -68,7 +68,11 @@ extension ReadingDocumentStore {
         if let cached = payloads.object(forKey: key as NSString) { return cached.value }
         let value = try JSONDecoder().decode(OCRPayload.self, from: bytes)
         if bytes.count < 8_388_608 { payloads.setObject(CachedOCR(value), forKey:key as NSString, cost:bytes.count) }
-        else { fingerprints.setObject(try fingerprint(value) as NSData, forKey:key as NSString) }
+        else if fingerprints.object(forKey:key as NSString) == nil {
+            // The exact payload bytes were just verified. Reopening a large OCR
+            // archive does not require encoding every recognized line again.
+            fingerprints.setObject(try fingerprint(value) as NSData, forKey:key as NSString)
+        }
         return value
     }
     private static func matches(_ value: OCRPayload, at target: URL, key: String) throws -> Bool {

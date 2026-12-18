@@ -127,6 +127,7 @@ private struct NativePDFCanvas: NSViewRepresentable {
                       !workspace.showsPageThumbnails,
                       workspace.pdfView === view, view.document === workspace.document,
                       let page = view.currentPage else { return }
+                workspace.recordFirstReaderLayout(view)
                 let index = workspace.document.index(for: page)
                 guard index != NSNotFound else { return }
                 if index != workspace.selection {

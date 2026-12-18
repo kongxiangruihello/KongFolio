@@ -18,7 +18,18 @@ func document(_ source:String)throws->(Data,PDFDocument) {
 }
 do {
     let args=CommandLine.arguments
-    if args.count==5,args[1]=="--region" {
+    if args.count == 5, args[1] == "--preview" {
+        guard let index = Int(args[4]), index >= 0,
+              let doc = PDFDocument(url:URL(fileURLWithPath:args[2])), !doc.isLocked,
+              index < doc.pageCount, let page = doc.page(at:index) else { exit(65) }
+        let box = page.bounds(for:.cropBox)
+        guard [box.minX,box.minY,box.width,box.height].allSatisfy({$0.isFinite}),
+              box.width > 0, box.height > 0, max(box.width,box.height) < 100000 else { exit(65) }
+        let image = page.thumbnail(of:NSSize(width:1200,height:1200),for:.cropBox)
+        guard let cg = image.cgImage(forProposedRect:nil,context:nil,hints:nil),
+              let png = NSBitmapImageRep(cgImage:cg).representation(using:.png,properties:[:]) else { exit(65) }
+        try png.write(to:URL(fileURLWithPath:args[3]),options:.atomic)
+    } else if args.count==5,args[1]=="--region" {
         let (bytes,doc)=try document(args[2])
         guard let requestData=Data(base64Encoded:args[4]) else { exit(64) }
         let region=try JSONDecoder().decode(Region.self,from:requestData)
@@ -43,8 +54,13 @@ do {
         let count = doc.pageCount
         // Keep the full per-page parser check in this helper. Never pass a PDFPage
         // between workers. Bound secondary PDFKit memory on large image files.
-        let workers = count >= 128 && data.count <= 160 * 1_048_576 &&
-            ProcessInfo.processInfo.activeProcessorCount >= 2 ? 2 : 1
+        let cores = ProcessInfo.processInfo.activeProcessorCount
+        let workers: Int
+        if count >= 256, data.count <= 64 * 1_048_576, cores >= 4 {
+            workers = min(4,cores - 1)
+        } else if count >= 128, data.count <= 160 * 1_048_576, cores >= 2 {
+            workers = 2
+        } else { workers = 1 }
         let output = ProbeOutput()
         DispatchQueue.concurrentPerform(iterations:workers + 1) { part in
             if part == workers {

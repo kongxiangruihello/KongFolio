@@ -38,8 +38,8 @@ enum SignaturePersistence {
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(record).write(to: target, options: .atomic)
     }
-    static func read(pdf: URL, bytes: Data, storage: URL) -> [Int: SignatureEditArchive] {
-        guard let data = try? Data(contentsOf: location(pdf, storage: storage)), let record = try? JSONDecoder().decode(Record.self, from: data), record.digest == digest(bytes),
+    static func read(pdf: URL, bytes: Data, storage: URL, verifiedDigest: String? = nil) -> [Int: SignatureEditArchive] {
+        guard let data = try? Data(contentsOf: location(pdf, storage: storage)), let record = try? JSONDecoder().decode(Record.self, from: data), record.digest == (verifiedDigest ?? digest(bytes)),
               record.layers.values.allSatisfy({ (try? $0.validate()) != nil }) else { return [:] }
         return record.layers
     }

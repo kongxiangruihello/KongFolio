@@ -142,7 +142,7 @@ extension WorkspaceStore {
             target.go(to: position)
             target.saveReadingRecord(capture: false)
         } else {
-            if url.pathExtension.lowercased() == "kongfolio" { target.projectURL = url } else { target.sourceURL = url }
+            target.stageReadingSource(url)
             target.pendingView = position; target.pendingReadingLayout = layout
             if selectImmediately { select(target.id) }
             if !target.busy, target.count == 0 { target.needsLoad = false; target.load([url]) }

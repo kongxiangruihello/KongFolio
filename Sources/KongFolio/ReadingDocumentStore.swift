@@ -20,13 +20,17 @@ enum ReadingDocumentStore {
             word = archive.wordDraft; tables = archive.tableDrafts
             readingPageIDs053=archive.readingPageIDs053
         }
-        func archive(pdf: Data, source: URL) throws -> ProjectArchive {
+        func archive(pdf: Data, source: URL, verifiedPages: Int? = nil) throws -> ProjectArchive {
             var value = ProjectArchive(sourcePath: source.path, pdf: pdf, title: source.deletingPathExtension().lastPathComponent,
                 selection: 0, selectedPages: [0], mode: .document, recipes: [:], drafts: [:], dirty: false, projectPath: nil)
             value.reading = reading; value.signatureEdits = signatures; value.ocrOriginals = originals
             value.ocrRegions = regions; value.wordDraft = word; value.tableDrafts = tables
             value.readingPageIDs053=readingPageIDs053
-            let count = try value.validatedPageCount()
+            let count: Int
+            if let verifiedPages, verifiedPages > 0 {
+                try value.validateContents(pageCount:verifiedPages)
+                count = verifiedPages
+            } else { count = try value.validatedPageCount() }
             guard (reading?.bookmarks ?? []).allSatisfy({ (0..<count).contains($0.page) }),
                   (reading?.outline ?? []).allSatisfy({ (0..<count).contains($0.page) }) else { throw FolioError(message: "阅读资料的页码无效，原记录已保留") }
             return value
@@ -76,20 +80,68 @@ enum ReadingDocumentStore {
         }
         try bytes.write(to: target, options: .atomic)
     }
-    /// A changed original must not receive page-specific records belonging to an older version.
+    /// Speculative work is read-only. No data is attached or migrated until
+    /// both the original and the current companion have been checked.
+    struct Prefetch {
+        let target: URL
+        let manifest: Data
+        let record: Record
+        let metadataMS: Int
+        let ocrMS: Int
+    }
+    static func prefetch(_ source: URL, storage: URL) -> Prefetch? {
+        let start = ReaderCloseSample.now()
+        let target = location(source,storage:storage)
+        guard !Task.isCancelled, let raw = try? Data(contentsOf:target),
+              var record = try? JSONDecoder().decode(Record.self,from:raw) else { return nil }
+        let metadataMS = ReaderCloseSample.ms(start)
+        let ocr = ReaderCloseSample.now()
+        do {
+            try Task.checkCancellation()
+            try hydrate(&record,at:target)
+            return Prefetch(target:target,manifest:raw,record:record,metadataMS:metadataMS,ocrMS:ReaderCloseSample.ms(ocr))
+        } catch { return nil } // The normal path reports the precise error.
+    }
+
     static func read(source: URL, pdf: Data, storage: URL, verifiedDigest: String? = nil) throws -> ProjectArchive? {
+        var details = ReadingLoadDetails()
+        return try read(source:source,pdf:pdf,storage:storage,verifiedDigest:verifiedDigest,verifiedPages:nil,prefetched:nil,details:&details)
+    }
+
+    /// A changed original must not receive page-specific records belonging to an older version.
+    static func read(source: URL, pdf: Data, storage: URL, verifiedDigest: String?, verifiedPages: Int?,
+                     prefetched: Prefetch?, details: inout ReadingLoadDetails) throws -> ProjectArchive? {
         let target = location(source, storage: storage), digest = verifiedDigest ?? OCRPageCache.digest(pdf)
         if FileManager.default.fileExists(atPath: target.path) {
-            var record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: target))
+            let start = ReaderCloseSample.now()
+            let raw = try Data(contentsOf:target)
+            let record: Record
+            if let cached = prefetched, cached.target == target, cached.manifest == raw {
+                record = cached.record
+                details.metadataMS = cached.metadataMS
+                details.ocrMS = cached.ocrMS
+            } else {
+                var fresh = try JSONDecoder().decode(Record.self,from:raw)
+                details.metadataMS = ReaderCloseSample.ms(start)
+                if fresh.digest == digest {
+                    let ocr = ReaderCloseSample.now()
+                    try hydrate(&fresh,at:target)
+                    details.ocrMS = ReaderCloseSample.ms(ocr)
+                }
+                record = fresh
+            }
             guard record.digest == digest else { throw FolioError(message: "原 PDF 已有变化，旧书签和校对资料已保留，未套用到新页面；可在版本历史中查看。") }
-            try hydrate(&record, at:target)
-            return try record.archive(pdf: pdf, source: source)
+            let validate = ReaderCloseSample.now()
+            defer { details.validationMS = ReaderCloseSample.ms(validate) }
+            return try record.archive(pdf:pdf,source:source,verifiedPages:verifiedPages)
         }
+        let history = ReaderCloseSample.now()
+        defer { details.historyMS = ReaderCloseSample.ms(history) }
         // Recover metadata saved by 0.37 and earlier, but only when the exact on-disk version matches.
         if let entry = try DocumentHistory.list(source: source, storage: storage).first(where: { $0.diskDigest == digest }) {
             let archive = try DocumentHistory.read(entry, source: source, storage: storage)
             guard archive.pdf == pdf else { return nil }
-            try write(archive, source: source, storage: storage)
+            try write(archive, source: source, storage: storage, verifiedDigest:digest)
             return archive
         }
         return nil

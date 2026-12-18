@@ -212,7 +212,22 @@ struct ContentView: View {
         .padding(.vertical, 8)
     }
 
-    private var busyOverlay: some View {
+    @ViewBuilder private var busyOverlay: some View {
+        if let preview = workspace.openingPreview, workspace.isImporting {
+            VStack(spacing:12) {
+                Image(nsImage:preview.image).resizable().scaledToFit().shadow(radius:3)
+                HStack(spacing:12) {
+                    ProgressView().controlSize(.small)
+                    Text("第 \(preview.page + 1) 页预览 · 正在检查文档…")
+                    Button("取消打开") { workspace.cancelImport() }
+                }
+            }
+            .padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
+            .background(Color(nsColor:.windowBackgroundColor))
+        } else { taskProgress }
+    }
+
+    private var taskProgress: some View {
         VStack(spacing: 16) {
             ProgressView(workspace.taskLabel, value: workspace.progress, total: 1).frame(width: 260)
             if workspace.activeJob != nil || workspace.cancelAuxiliary != nil { Button("取消任务") { workspace.cancelJob() } }

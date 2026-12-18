@@ -40,7 +40,13 @@ struct ProjectArchive: Codable {
         guard (2...ProjectArchive.currentVersion).contains(version), let doc = PDFDocument(data: pdf), !doc.isLocked, doc.pageCount > 0 else {
             throw FolioError(message: "项目格式不受支持或数据已损坏。")
         }
-        let pages = 0..<doc.pageCount
+        try validateContents(pageCount:doc.pageCount)
+        return doc.pageCount
+    }
+
+    /// A verified plain PDF can supply its checked count without a third parse.
+    func validateContents(pageCount: Int) throws {
+        let pages = 0..<pageCount
         guard (readingPageIDs053 ?? [:]).allSatisfy({pages.contains($0.key) && UUID(uuidString:$0.value) != nil}) else { throw FolioError(message:"阅读页标识无效") }
         let indexSets: [[Int]] = [
             [selection], Array(selectedPages), Array(recipes.keys), Array(drafts.keys),
@@ -53,7 +59,6 @@ struct ProjectArchive: Codable {
         for recipe in recipes.values {
             guard PDFDocument(data: recipe.originalPDF)?.pageCount == 1 else { throw FolioError(message: "原始图片数据损坏。") }
         }
-        return doc.pageCount
     }
 
     static func read(_ url: URL) throws -> ProjectArchive {
