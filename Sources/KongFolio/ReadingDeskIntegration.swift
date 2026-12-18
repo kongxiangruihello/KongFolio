@@ -84,7 +84,6 @@ extension Workspace {
     }
 }
 extension WorkspaceStore {
-    func openNoteLibrary() { readingLibraryPreferredKind = "笔记";readingLibraryNavigation = nil;readingLibraryNavigationRequest = UUID();openReadingDesk(.search,window:true) }
     func showReadingPanel(_ section:ReadingDeskSection, noteID: UUID? = nil) {
         pdfCommentOptionsWorkspaceID = nil
         if section != .excerpts, let workspace = commandWorkspace, workspace.pdfExcerptAppendTarget != nil {
@@ -182,7 +181,6 @@ extension WorkspaceStore {
            current.kind == .note, current.removed == nil { return }
         readingRecordID = id; readingDeskSection = record.kind == .note ? .notes : .excerpts
     }
-    func newReadingEssay() { _ = journal.newEssay(); openReadingDesk(.essays,window:true) }
 }
 
 extension WorkspaceStore {

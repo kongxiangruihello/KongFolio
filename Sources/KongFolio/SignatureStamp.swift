@@ -199,8 +199,6 @@ final class SignatureLayer {
 }
 
 extension Workspace {
-    private var signaturesFile: URL { storage.appendingPathComponent("Signatures.json") }
-
     @discardableResult func updateSignatureLibrary(_ mutate:(inout [SignatureTemplate])->Void) -> Bool {
         do {
             let updated = try SignatureLibrary.update(storage:storage,mutate)

@@ -11,7 +11,6 @@ struct ResearchPanel: View {
     @State private var name = ""
     @State private var includeOriginals = true
     @State private var segments = "1 5 1 无页码\n6 20 1 罗马数字\n21 100 1 数字"
-    @State private var jumpLabel = ""
     @State private var journal = PeriodicalRecord()
     @State private var periodicalQuery = ""
     @State private var from = ""
@@ -21,8 +20,6 @@ struct ResearchPanel: View {
     @State private var tagText = ""
     @State private var recentDays = 0
     @State private var rightPath = ""
-    @State private var editionText = "1 1 开始"
-    @State private var editionName = "版本对应"
     @State private var includeAnnotations = false
     @State private var oldPage = 1
     @State private var newPage = 1

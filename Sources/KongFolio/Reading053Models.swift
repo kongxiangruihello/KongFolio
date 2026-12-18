@@ -108,16 +108,6 @@ extension ReadingLibraryItem {
             for i in state.essays.indices where ids.contains(.essay(state.essays[i].id)) { var v=state.essays[i].extras ?? ReadingRecordExtras053();edit(&v);state.essays[i].extras=v;state.essays[i].modified=Date() }
         }
     }
-    func addAsset053(_ data:Data)throws->String {
-        guard !unreadable else { throw FolioError(message:"请先恢复阅读资料") }
-        guard let decoded=SignatureImage.loadData(data),let image=SignatureImage.pngData(decoded) else { throw FolioError(message:"无法读取资料图片") }
-        let name=OCRPageCache.digest(image)+".png"
-        let folder=folder.appendingPathComponent("Assets");try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-        let file=folder.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath:file.path) { guard try Data(contentsOf:file)==image else { throw FolioError(message:"图片校验冲突") } }
-        else { try image.write(to:file,options:.atomic) }
-        return name
-    }
     func restoreRevision053(_ revision:ReadingRecordHistory.Revision) {
         change { s in
             if var r=revision.record { r.modified=Date();if let i=s.records.firstIndex(where:{$0.id==r.id}) { s.records[i]=r } else { s.records.append(r) } }

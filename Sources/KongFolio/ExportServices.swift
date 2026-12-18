@@ -68,17 +68,6 @@ enum ExportServices {
         guard source.write(to: url, withOptions: options) else { throw FolioError(message: "压缩 PDF 写入失败") }
     }
 
-    /// Writes through a temporary file in the destination folder so a failed or cancelled export never leaves half a file.
-    static func writeOptimized(_ doc: PDFDocument, pages: [Int], to target: URL) throws -> Int {
-        let expected = try FileBaseline.capture(target)
-        var size = 0
-        try DocumentTaskOutput.write(to: target, expected: expected) { staging in
-            try optimizedPDF(doc, pages: pages, to: staging)
-            size = (try FileManager.default.attributesOfItem(atPath: staging.path)[.size] as? Int) ?? 0
-        }
-        return size
-    }
-
     /// The pages with their annotations drawn into the content; text stays as text and the outline follows the pages.
     static func flattenedPDF(_ doc: PDFDocument, pages: [Int], progress: @escaping @Sendable (Double) -> Void = { _ in }) throws -> Data {
         let output = PDFDocument()

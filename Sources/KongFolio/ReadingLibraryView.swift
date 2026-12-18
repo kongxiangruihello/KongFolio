@@ -142,8 +142,29 @@ struct ReadingLibraryView: View {
 
     private var observedContent:some View {
         searchObservedContent
-        .onAppear { if !restoredSession { restoredSession = true;if bookSource == nil && store.readingLibraryNavigation == nil { let s = ReadingLibrarySession.load(store.readingDefaults);query = s.query;kind = (s.kind == "札记" ? "笔记" : s.kind);tag = s.tag;topic = s.topic;recent = s.recent;untagged = s.untagged;removed = s.removed;pendingFilterPage = s.page;size = s.size } };do { filters = try SavedReadingFilter.load(journal.folder) } catch { filterMessage = error.localizedDescription };if bookSource == nil { if let preferred = store.readingLibraryPreferredKind { kind = preferred;store.readingLibraryPreferredKind = nil };if let target = store.readingLibraryNavigation { navigate(target) } } }
-        .onChange(of:store.readingLibraryNavigationRequest) { _,_ in if bookSource == nil { if let preferred = store.readingLibraryPreferredKind { kind = preferred;store.readingLibraryPreferredKind = nil };if let target = store.readingLibraryNavigation { navigate(target) } } }
+        .onAppear {
+            if !restoredSession {
+                restoredSession = true
+                if bookSource == nil && store.readingLibraryNavigation == nil {
+                    let session = ReadingLibrarySession.load(store.readingDefaults)
+                    query = session.query
+                    kind = session.kind == "札记" ? "笔记" : session.kind
+                    tag = session.tag
+                    topic = session.topic
+                    recent = session.recent
+                    untagged = session.untagged
+                    removed = session.removed
+                    pendingFilterPage = session.page
+                    size = session.size
+                }
+            }
+            do { filters = try SavedReadingFilter.load(journal.folder) }
+            catch { filterMessage = error.localizedDescription }
+            if bookSource == nil, let target = store.readingLibraryNavigation { navigate(target) }
+        }
+        .onChange(of: store.readingLibraryNavigationRequest) { _, _ in
+            if bookSource == nil, let target = store.readingLibraryNavigation { navigate(target) }
+        }
         .onChange(of:store.homeSearchRequest,initial:true) { _,value in
             guard bookSource == nil, !compact, let value, value.search.scope == .library else { return }
             restoreHomeSearch(value.search)

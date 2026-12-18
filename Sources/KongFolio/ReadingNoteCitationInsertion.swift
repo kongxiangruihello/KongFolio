@@ -21,8 +21,6 @@ extension WorkspaceStore {
             .first { $0.kind == .note && $0.removed == nil }
     }
 
-    var canInsertPDFSelectionInNote: Bool { citationNoteTarget != nil }
-
     @discardableResult
     func insertPDFSelectionInNote(from workspace:Workspace,selection:PDFSelection,expectedNoteID:UUID? = nil) -> Bool {
         guard let note = citationNoteTarget,

@@ -759,18 +759,6 @@ import UniformTypeIdentifiers
         return saveDirectly()
     }
 
-    /// Asks where to put a PDF of the document and writes it; false when cancelled or when it failed.
-    func saveAsPDFBeforeLeaving() -> Bool {
-        guard checkDraftsForExport() else { return false }
-        guard let url = saveURL(type: .pdf, suffix: "pdf") else { return false }
-        do { try writePDFCopy(to: url) } catch {
-            self.error = "保存 PDF 失败：\(error.localizedDescription)"
-            return false
-        }
-        status = "已保存为 PDF：\(url.lastPathComponent)"
-        return true
-    }
-
     /// The document as a plain PDF (page content, annotations, outline and recognised text), written through a temporary file.
     func writePDFCopy(to url: URL) throws {
         let data = try pdfData()

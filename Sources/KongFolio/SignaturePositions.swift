@@ -32,8 +32,6 @@ struct SignaturePosition: Codable, Identifiable, Equatable {
         SignaturePosition(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!, name: "当前页 · 右下", page: .current, centerX: 0.74, centerY: 0.12, width: 0.26),
     ]
 
-    static func isPreset(_ id: UUID) -> Bool { presets.contains { $0.id == id } }
-
     /// The page index this place refers to, or nil for an empty document.
     func pageIndex(current: Int, count: Int) -> Int? {
         guard count > 0 else { return nil }
