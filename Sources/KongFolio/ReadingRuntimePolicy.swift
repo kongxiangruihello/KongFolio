@@ -14,7 +14,10 @@ extension WorkspaceStore {
         guard seconds>0 else { return }
         let delay = constrainedMemory ? min(15,seconds) : seconds
         let partners = Set(tabs.compactMap(\.workspace).compactMap{$0.splitPartner?.id})
-        for workspace in tabs.compactMap(\.workspace) where workspace.id != selectedID && workspace.id != stagedShelfTab && !partners.contains(workspace.id) && workspace.canUnload && now.timeIntervalSince(workspace.lastActive)>=Double(delay) {
+        for workspace in tabs.compactMap(\.workspace) where workspace.id != selectedID && workspace.id != stagedShelfTab && !partners.contains(workspace.id) && now.timeIntervalSince(workspace.lastActive)>=Double(delay) {
+            // Dirty or busy tabs may keep their document, never stale previews.
+            workspace.releaseDisplayCaches()
+            guard workspace.canUnload else { continue }
             workspace.pendingReadingLayout = workspace.readingLayout
             workspace.unload()
         }

@@ -259,6 +259,7 @@ import UniformTypeIdentifiers
     @Published var saving = false
     var closePrepared = false
     var closingInProgress = false
+    var pendingReaderClose: Task<Bool,Never>?
     var privateDataGeneration = UUID()
     var recoverySequence = 0
     var unloadWorker: Task<Void, Never>?
@@ -543,7 +544,7 @@ import UniformTypeIdentifiers
     func schedulePositionRecovery() {
         // PDF reading position has its own progress record. A scroll during a
         // verified companion write must not invalidate the metadata snapshot.
-        if canSaveCompanionOnly && (saving || captureInProgress) { return }
+        if canSaveCompanionOnly && (saving || captureInProgress || dirty) { return }
         if projectURL != nil || dirty || !closePrepared { scheduleRecovery() }
     }
 
@@ -666,6 +667,7 @@ import UniformTypeIdentifiers
     }
     func pageDisplayImage(maxDimension: CGFloat) -> NSImage? {
         guard let page else { return nil }
+        let maxDimension = store?.constrainedMemory == true ? min(1024,maxDimension) : maxDimension
         let key = "\(thumbnailKey(selection))-\(Int(maxDimension))"
         if let displayCache, displayCache.key == key { return displayCache.image }
         let image = page.thumbnail(of: CGSize(width: maxDimension, height: maxDimension), for: .cropBox)
@@ -1053,7 +1055,7 @@ import UniformTypeIdentifiers
                         if let saved = companion {
                             bookmarks = saved.reading?.bookmarks ?? []
                             bibliography = saved.reading?.bibliography ?? bibliography
-                            ocrOriginals = saved.ocrOriginals ?? [:]; ocrRegions = saved.ocrRegions ?? [:];readingPageIDs053=saved.readingPageIDs053 ?? [:]
+                            installReadingPages(saved,deferred:preparedReading?.deferredOriginals ?? [:])
                             if let signatures = saved.signatureEdits { restoreSignatureEdits(signatures) }
                             if let word = saved.wordDraft { restoreWordDraft(word, sourceDigest: fileBaseline?.digest ?? OCRPageCache.digest(data[0])) }
                             if let tables = saved.tableDrafts { tableDrafts = tables }

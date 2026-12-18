@@ -33,11 +33,12 @@ struct ThumbnailView: View {
                 try await Task.sleep(nanoseconds:45_000_000)
                 try Task.checkCancellation()
                 guard workspace.showsPageThumbnails == inPageGrid, key == workspace.thumbnailKey(index) else { return }
+                if let cached = workspace.thumbnails.image(for:key) { state.image = cached; return }
                 let cg = try await workspace.renderThumbnail(index)
                 try Task.checkCancellation()
                 guard workspace.showsPageThumbnails == inPageGrid, key == workspace.thumbnailKey(index) else { return }
                 let image = NSImage(cgImage: cg, size: .zero)
-                workspace.thumbnails.put(image, key: key, cost: cg.width * cg.height * 4); state.image = image
+                workspace.thumbnails.put(image, key: key, cost: cg.bytesPerRow * cg.height); state.image = image
                 workspace.warmThumbnails(near:index)
             } catch { }
         }

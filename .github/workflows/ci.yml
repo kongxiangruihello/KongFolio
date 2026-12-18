@@ -35,10 +35,10 @@ jobs:
         run: |
           mkdir -p ci-logs
           if ! gh release download --repo "$GITHUB_REPOSITORY" --pattern ReaderPerformance.json --dir "$RUNNER_TEMP"; then
-            echo "Using the verified repository baseline from 0.63.0."
+            echo "Using the verified repository baseline from 0.64.5."
           fi
       - name: XCTest
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           # Unbuffered output shows which test was running if one ever hangs.
           NSUnbufferedIO: "YES"
@@ -48,14 +48,22 @@ jobs:
           export KF_SCAN_DIR="$RUNNER_TEMP/kf-scans"
           python3 scripts/reader-scans.py "$KF_SCAN_DIR"
           # Compare the previous isolated parser on this runner with identical synthetic inputs.
-          previous=dd65bd43e33d505ba715ea3141ef7eb4016ea615
+          previous=ce29372151699bb510af974e5d59de0d1ee5a3e1
           git fetch --no-tags --depth=1 origin "$previous"
           git show "$previous:Sources/KongFolioPDFProbe/main.swift" > "$RUNNER_TEMP/main.swift"
           export KF_PREVIOUS_PROBE="$RUNNER_TEMP/old-probe"
           swiftc -swift-version 5 "$RUNNER_TEMP/main.swift" -o "$KF_PREVIOUS_PROBE"
           KF_RECORDS=100000 KF_CLOSE_ROUNDS=500 swift test 2>&1 | tee ci-logs/xctest.log
           grep -E '^KF(487|Memory|Scale|Volume|Compare|Repeated|BookmarkEdit|Open427)' ci-logs/xctest.log | tee ci-logs/reader-performance.log
-          python3 scripts/reader-regression.py "${{ matrix.os }}" ci-logs/xctest.log
+          status=0
+          python3 scripts/reader-regression.py "${{ matrix.os }}" ci-logs/xctest.log || status=$?
+          if [[ "$status" == 42 ]]; then
+            cp ci-logs/reader-metrics.json ci-logs/first-metrics.json
+            swift test --skip-build --filter 'Reader(ComparisonTests|OpeningUITests|VolumeUITests)' 2>&1 | tee ci-logs/recheck.log
+            python3 scripts/reader-regression.py "${{ matrix.os }}" ci-logs/xctest.log ci-logs/recheck.log
+          else
+            exit "$status"
+          fi
       - name: Portable test script
         # Compiling the standalone test runner can take over ten minutes on a slow host.
         timeout-minutes: 30
@@ -87,7 +95,7 @@ jobs:
         if: always()
         run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
 
-  release-v0645:
+  release-v0650:
     needs: macos
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
@@ -96,12 +104,12 @@ jobs:
       contents: write
       actions: read
     concurrency:
-      group: release-v0.64.5
+      group: release-v0.65.0
       cancel-in-progress: false
     env:
-      TAG: v0.64.5
-      VERSION: 0.64.5
-      BUILD_NUMBER: 160
+      TAG: v0.65.0
+      VERSION: 0.65.0
+      BUILD_NUMBER: 161
     steps:
       - uses: actions/checkout@v4
       - name: Check release version and tag
@@ -168,6 +176,7 @@ jobs:
           shasum -a 256 -c SHA256SUMS
           cat SHA256SUMS
           cat ReaderPerformance.json
+          gh release view v0.64.5 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.64.4 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.64.3 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.64.2 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'

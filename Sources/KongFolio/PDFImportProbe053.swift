@@ -23,7 +23,7 @@ enum PDFImportProbe053 {
         let dir = fm.temporaryDirectory.appendingPathComponent("KongFolio-preview-" + UUID().uuidString)
         try fm.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         defer { try? fm.removeItem(at:dir) }
-        let output = dir.appendingPathComponent("page.png")
+        let output = dir.appendingPathComponent("page.jpg")
         try run(helper,arguments:["--preview",source.path,output.path,String(page)],timeout:4)
         try Task.checkCancellation()
         return try Data(contentsOf:output)
@@ -39,17 +39,22 @@ enum PDFImportProbe053 {
         }
         return candidates.first{FileManager.default.isExecutableFile(atPath:$0.path)}
     }
-    static func inspect(_ source:URL,timeout:TimeInterval=45,helper:URL? = nil,duringInspection:(() throws -> Void)? = nil)throws->Result {
+    static func inspect(_ source:URL,lowMemory:Bool = false,timeout:TimeInterval=45,helper:URL? = nil,duringInspection:(() throws -> Void)? = nil)throws->Result {
         guard let helper=helper ?? executable else { throw FolioError(message:"PDF 检查组件缺失，请重新安装完整版本") }
         let output=FileManager.default.temporaryDirectory.appendingPathComponent("KongFolio-probe-"+UUID().uuidString+".json")
         defer { try? FileManager.default.removeItem(at:output) }
-        try run(helper,arguments:[source.path,output.path],timeout:timeout,duringInspection:duringInspection)
+        try run(helper,arguments:[source.path,output.path],timeout:timeout,lowMemory:lowMemory,duringInspection:duringInspection)
         let result=try JSONDecoder().decode(Result.self,from:Data(contentsOf:output))
         guard result.pages>0,result.digest.count==64 else { throw FolioError(message:"PDF 检查结果无效") };return result
     }
-    private static func run(_ helper:URL,arguments:[String],timeout:TimeInterval,duringInspection:(() throws -> Void)? = nil)throws {
+    private static func run(_ helper:URL,arguments:[String],timeout:TimeInterval,lowMemory:Bool = false,duringInspection:(() throws -> Void)? = nil)throws {
         let child=Process();child.executableURL=helper;child.arguments=arguments
         child.standardOutput=FileHandle.nullDevice;child.standardError=FileHandle.nullDevice
+        if lowMemory {
+            var env = ProcessInfo.processInfo.environment
+            env["KF_LOW_MEMORY"] = "1"
+            child.environment = env
+        }
         try Task.checkCancellation();try child.run()
         defer { if child.isRunning { kill(child.processIdentifier,SIGKILL);child.waitUntilExit() } }
         let deadline=Date().addingTimeInterval(timeout)

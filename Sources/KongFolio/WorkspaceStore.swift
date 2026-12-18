@@ -214,7 +214,11 @@ import UniformTypeIdentifiers
         if !AppEnvironment.isTestRun {
             diagnosticMonitor = ResponsivenessMonitor(storage: storage)
             let monitor = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
-            monitor.setEventHandler { [weak self] in self?.trimLoadedTabs(pressure: true) }
+            monitor.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.pressureUntil = ProcessInfo.processInfo.systemUptime + 30
+                self.sampleRuntimeMemory()
+            }
             monitor.resume(); memoryMonitor = monitor
         }
         if !AppEnvironment.isTestRun {
@@ -382,6 +386,7 @@ import UniformTypeIdentifiers
     /// (no unsaved changes, no undo history, not busy); they are read again when selected.
     @Published var maxLoadedTabs = 8 { didSet { readingDefaults.set(maxLoadedTabs, forKey: "KongFolio.maximumLoadedTabs"); trimLoadedTabs() } }
     @Published var memoryBudgetMB = 768 { didSet { readingDefaults.set(memoryBudgetMB, forKey: "KongFolio.memoryBudgetMB"); trimLoadedTabs() } }
+    var pressureUntil: TimeInterval = 0
     var memoryMonitor: DispatchSourceMemoryPressure?
     let readerPerformance = ReaderPerformance()
     @Published var showReaderCenter = false
@@ -396,12 +401,17 @@ import UniformTypeIdentifiers
         let pressure = pressure || constrainedMemory
         let share = max(1, effectiveReaderBudget / (8 * max(1,loaded.count)))
         for w in loaded {
-            w.thumbnails.constrain(pressure, shareMB: share)
+            let inactive = w.id != selectedID && w.id != stagedShelfTab
+            w.thumbnails.constrain(pressure, shareMB: inactive ? max(1,share/2) : share)
             if pressure && w.id != selectedID { w.releaseDisplayCaches() }
         }
         if coverPressure != pressure {
             coverPressure = pressure
-            if pressure { ReadingDocumentStore.evictOCR() }
+            ReadingDocumentStore.setOCRPressure(pressure)
+            if pressure {
+                ReadingDocumentStore.evictOCR()
+                for w in loaded { w.releaseDisplayCaches() }
+            }
             Task { await LibraryCoverLoader.shared.constrain(pressure) }
         }
         var excess = loaded.count - (pressure ? 1 : maxLoadedTabs) - loaded.filter { $0.unloadWorker != nil }.count
@@ -546,8 +556,20 @@ import UniformTypeIdentifiers
         await importLegacyReadingRecords()
         do { await journal.waitForMaintenance(); try await journal.flushForClose();await ReadingMirrorWriter053.shared.drain(); try await library.flushReflections() } catch { present(error); return false }
         for workspace in tabs.compactMap(\.workspace) { await workspace.unloadWorker?.value }
-        for workspace in tabs.compactMap(\.workspace) where workspace.count > 0 && (workspace.dirty || workspace.saving || workspace.captureInProgress || (!workspace.closePrepared && workspace.hasPrivateReadingData)) {
-            if !(await workspace.finishPendingSave()) { select(workspace.id); return false }
+        // Only prepare independent, existing PDFs in pairs. All disk commits
+        // still use the serial writer. Never display two destination panels.
+        var pending = tabs.compactMap(\.workspace).filter {
+            $0.count > 0 && ($0.dirty || $0.saving || $0.captureInProgress || (!$0.closePrepared && $0.hasPrivateReadingData))
+        }[...]
+        while let first = pending.popFirst() {
+            if !constrainedMemory, first.canSaveCompanionOnly, let second = pending.first,
+               second.canSaveCompanionOnly, first.sourceURL != second.sourceURL {
+                pending = pending.dropFirst()
+                let next = Task { @MainActor in await second.finishPendingSave() }
+                let ok = await first.finishPendingSave()
+                let otherOK = await next.value
+                if !ok || !otherOK { select(ok ? second.id : first.id); return false }
+            } else if !(await first.finishPendingSave()) { select(first.id); return false }
         }
         // Saving a large PDF may yield to new journal and shelf edits.
         do {
@@ -562,7 +584,7 @@ import UniformTypeIdentifiers
 
     /// Closes a tab after confirming unsaved work. The last tab is never removed: it returns to the start screen.
     func close(_ id: UUID) {
-        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        guard !closingTabs.contains(id), let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         var completed: (stamp: Date, start: Double)?
         defer {
             if let completed { readerPerformance.didCloseTab(stamp:completed.stamp, start:completed.start) }
@@ -572,13 +594,11 @@ import UniformTypeIdentifiers
             if workspace.isImporting { workspace.cancelImport() }
             guard !workspace.busy else { workspace.status = "请等待任务完成或点击取消任务"; return }
             if let pending = workspace.unloadWorker {
-                guard !closingTabs.contains(id) else { return }
                 closingTabs.insert(id)
                 Task { await pending.value; closingTabs.remove(id); close(id) }
                 return
             }
             if !AppEnvironment.isTestRun, !completedCloseSave.contains(id), workspace.count > 0, workspace.dirty || workspace.saving || workspace.captureInProgress || (!workspace.closePrepared && workspace.hasPrivateReadingData) {
-                guard !closingTabs.contains(id) else { return }
                 closingTabs.insert(id)
                 workspace.startCloseSample()
                 Task {

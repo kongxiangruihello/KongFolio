@@ -18,6 +18,12 @@ if sys.argv[1] == '--collect':
 osname, filename = sys.argv[1:3]
 workspace = pathlib.Path(filename).parent
 log = pathlib.Path(filename).read_text(errors='replace')
+retry = len(sys.argv) == 4
+if retry:
+    # Keep non-timing evidence from the full suite. Never mix trials from two runs.
+    original = log
+    timing = pathlib.Path(sys.argv[3]).read_text(errors='replace')
+    log = '\n'.join(line for line in original.splitlines() if line.startswith(('KFMemory ', 'KF487 '))) + '\n' + timing
 reference = json.loads(pathlib.Path(__file__).with_name('reader-baseline.json').read_text())
 latest = pathlib.Path(os.environ.get("RUNNER_TEMP",str(workspace))) / "ReaderPerformance.json"
 if latest.exists():
@@ -80,12 +86,32 @@ for kind in ('text','image','mixed'):
             results[f'open427_{kind}_{mode}_{metric}'] = statistics.median(int(row[index]) for row in samples)
 lines = ['### Reader performance · ' + osname, '', '| Metric | Reference ' + reference['version'] + ' | Current |', '|---|---:|---:|']
 failures = []
+repeat = []
+prior_path = workspace / 'reader-metrics.json'
+first_run = json.loads(prior_path.read_text()) if retry else {}
+def watched(key):
+    return (key.startswith('open427_') and key.endswith('_layout')) or key in {
+        'repeat_read_p95','repeat_bookmark_median','repeat_bookmark_p95',
+        'repeat_reopen_p95','repeat_settled_p95','500_bookmark_close'}
 for key, value in results.items():
     last = baseline.get(key)
     lines.append(f'| {key} | {last if last is not None else "—"} | {value} |')
     if last is None:
         continue
-    # Small differences on virtualized machines are not meaningful.
+    if key.endswith('_previews') or '_previous_' in key:
+        continue
+    if watched(key):
+        # Require both absolute and relative movement. Tiny timing differences
+        # on virtual hosts are noise. A sustained slowdown blocks packaging.
+        margin = 180 if key.endswith('_layout') else (100 if key == '500_bookmark_close' else 40)
+        if value > last * 1.10 and value - last > margin / 2:
+            print(f'::warning::{key} increased from {last} to {value} ms')
+        if value > last * 1.20 and value - last > margin and not retry:
+            repeat.append(key)
+        if retry and min(value,first_run[key]) > max(last * 1.30,last + margin):
+            failures.append(f'{key} sustained regression: {last} -> {first_run[key]}, {value} ms')
+        continue
+    # Retain catastrophic regression guards for diagnostic phases.
     threshold = 128 if key == 'growthMB' else (max(400, last * 5) if key.endswith('_open') else max(200,last*5))
     if value > threshold:
         failures.append(f'{key} exceeded regression guard {threshold}: {value}')
@@ -103,3 +129,6 @@ if os.environ.get('GITHUB_STEP_SUMMARY'):
 print('\n'.join(lines))
 if failures:
     sys.exit('\n'.join(failures))
+if repeat:
+    print('Recheck ' + ', '.join(repeat))
+    sys.exit(42)

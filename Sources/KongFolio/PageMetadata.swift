@@ -5,6 +5,26 @@ import UniformTypeIdentifiers
 extension Workspace {
     // MARK: Per-page metadata
 
+    /// Start with the requested page. Sparse books should not pay three
+    /// full passes over blank pages. Page metadata follows structural edits.
+    func installReadingPages(_ archive: ProjectArchive, deferred:[Int:String] = [:]) {
+        let target = pendingView?.selection ?? pendingReveal?.page ?? selection
+        let originals = archive.ocrOriginals ?? [:]
+        let regions = archive.ocrRegions ?? [:]
+        let ids = archive.readingPageIDs053 ?? [:]
+        var pages = Array(repeating:PageMeta(),count:count)
+        if pages.indices.contains(target) {
+            pages[target] = PageMeta(ocrOriginal:originals[target],ocrRegions:regions[target],readingID053:ids[target])
+        }
+        for (i,encoded) in deferred where pages.indices.contains(i) {
+            pages[i] = PageMeta(ocrRegions:regions[i],readingID053:ids[i],deferredOriginal:encoded)
+        }
+        for (i,data) in originals where i != target && pages.indices.contains(i) { pages[i].ocrOriginal = data }
+        for (i,lines) in regions where i != target && pages.indices.contains(i) { pages[i].ocrRegions = lines }
+        for (i,id) in ids where i != target && pages.indices.contains(i) { pages[i].readingID053 = id }
+        pageMeta = pages
+    }
+
     func alignMeta() {
         if pageMeta.count < count { pageMeta += Array(repeating: PageMeta(), count: count - pageMeta.count) }
         else if pageMeta.count > count { pageMeta.removeLast(pageMeta.count - count) }

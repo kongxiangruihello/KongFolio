@@ -20,7 +20,7 @@ actor ReaderPageRenderer {
 extension Workspace {
     func renderThumbnail(_ index:Int) async throws -> CGImage {
         guard index >= 0, index < count else { throw CancellationError() }
-        let low = store?.constrainedMemory == true
+        let low = store?.constrainedMemory == true || thumbnails.limitMB <= 2
         if let bytes = cachedPDF, hiddenKinds.isEmpty, !low, count >= 80 {
             let reader = pageRenderer ?? ReaderPageRenderer()
             pageRenderer = reader
@@ -35,10 +35,11 @@ extension Workspace {
         guard count >= 80, cachedPDF != nil, hiddenKinds.isEmpty, store?.constrainedMemory != true else { return }
         thumbnailWarmup?.cancel()
         let version = revision
+        let offsets = thumbnails.limitMB <= 4 ? [1] : (thumbnails.limitMB < 16 ? [1,-1] : [1,2,-1,3])
         thumbnailWarmup = Task(priority:.utility) { [weak self] in
             do {
                 try await Task.sleep(nanoseconds:110_000_000)
-                for offset in [1,2,-1,3] {
+                for offset in offsets {
                     try Task.checkCancellation()
                     guard let self, self.revision == version, self.store?.constrainedMemory != true else { return }
                     let i = index + offset
@@ -48,7 +49,7 @@ extension Workspace {
                     let cg = try await self.renderThumbnail(i)
                     try Task.checkCancellation()
                     guard self.revision == version, key == self.thumbnailKey(i) else { return }
-                    self.thumbnails.put(NSImage(cgImage:cg,size:.zero),key:key,cost:cg.width * cg.height * 4)
+                    self.thumbnails.put(NSImage(cgImage:cg,size:.zero),key:key,cost:cg.bytesPerRow * cg.height)
                 }
             } catch { /* Prefetch is optional. Visible pages can render on demand. */ }
         }

@@ -26,7 +26,12 @@ extension ReadingDocumentStore {
         cache.countLimit = 64
         return cache
     }()
+    static func setOCRPressure(_ pressure: Bool) {
+        payloads.totalCostLimit = (pressure ? 4 : 24) * 1_048_576
+        payloads.countLimit = pressure ? 1 : 3
+    }
     static func evictOCR() {
+        ReaderBookmarkBlocks.clear()
         payloads.removeAllObjects()
         fingerprints.removeAllObjects()
     }
@@ -57,7 +62,7 @@ extension ReadingDocumentStore {
         }
         return target.deletingPathExtension().appendingPathComponent(key + ".ocr")
     }
-    private static func verifiedBytes(_ target: URL, key: String) throws -> Data {
+    static func verifiedBytes(_ target: URL, key: String) throws -> Data {
         let url = try blobURL(target, key)
         let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
         guard OCRPageCache.digest(bytes) == key else { throw FolioError(message:"OCR 资料校验未通过，请从备份恢复") }
@@ -67,12 +72,13 @@ extension ReadingDocumentStore {
         let bytes = try verifiedBytes(target, key:key)
         if let cached = payloads.object(forKey: key as NSString) { return cached.value }
         let value = try JSONDecoder().decode(OCRPayload.self, from: bytes)
-        if bytes.count < 8_388_608 { payloads.setObject(CachedOCR(value), forKey:key as NSString, cost:bytes.count) }
-        else if fingerprints.object(forKey:key as NSString) == nil {
-            // The exact payload bytes were just verified. Reopening a large OCR
-            // archive does not require encoding every recognized line again.
-            fingerprints.setObject(try fingerprint(value) as NSData, forKey:key as NSString)
+        let lines = value.regions?.values.reduce(0) { $0 + $1.count } ?? 0
+        let cost = bytes.count + lines * 128
+        if cost < min(8_388_608,payloads.totalCostLimit) {
+            payloads.setObject(CachedOCR(value), forKey:key as NSString, cost:cost)
         }
+        // Do not re-encode a large OCR payload just to open the book.
+        // Compute a comparison fingerprint only if an edit actually needs it.
         return value
     }
     private static func matches(_ value: OCRPayload, at target: URL, key: String) throws -> Bool {
@@ -81,7 +87,12 @@ extension ReadingDocumentStore {
             _ = try verifiedBytes(target, key:key)
             return try fingerprint(value) == (known as Data)
         }
-        return try payload(target,key:key) == value
+        let old = try payload(target,key:key)
+        guard old == value else { return false }
+        if payloads.object(forKey:key as NSString) == nil {
+            fingerprints.setObject(try fingerprint(old) as NSData,forKey:key as NSString)
+        }
+        return true
     }
     static func separateOCR(_ record: inout Record, at target: URL, previous: Record?) throws {
         let value = OCRPayload(originals: record.originals, regions: record.regions)

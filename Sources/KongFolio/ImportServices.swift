@@ -19,19 +19,21 @@ struct PreparedReading {
     var signatures: [Int: SignatureEditArchive]
     var warning: String?
     var opening: ReaderOpenSample?
+    var deferredOriginals = [Int:String]()
     var details = ReadingLoadDetails()
     static func read(_ source: URL, bytes: Data, storage: URL, verified: FileBaseline? = nil,
                      verifiedPages: Int? = nil, prefetched: ReadingDocumentStore.Prefetch? = nil) throws -> Self {
         var details = ReadingLoadDetails()
         let baseline = try verified ?? FileBaseline.capture(source, data: bytes)
         var companion: ProjectArchive?, warning: String?
+        var deferred = [Int:String]()
         do { companion = try ReadingDocumentStore.read(source: source, pdf: bytes, storage: storage, verifiedDigest: baseline.digest,
-                                                        verifiedPages:verifiedPages,prefetched:prefetched,details:&details) }
+                                                        verifiedPages:verifiedPages,prefetched:prefetched,details:&details,deferred:&deferred) }
         catch { warning = error.localizedDescription }
         let start = ReaderCloseSample.now()
         let signatures = companion?.signatureEdits ?? SignaturePersistence.read(pdf: source, bytes: bytes, storage: storage,verifiedDigest:baseline.digest)
         details.signaturesMS = ReaderCloseSample.ms(start)
-        return Self(baseline: baseline, companion: companion, signatures: signatures, warning: warning, details:details)
+        return Self(baseline: baseline, companion: companion, signatures: signatures, warning: warning, deferredOriginals:companion == nil ? [:] : deferred, details:details)
     }
 }
 enum ImportServices {
@@ -91,6 +93,7 @@ extension Workspace {
         isImporting = true;busy = true;progress = 0;taskLabel = "读取文件…"
         let root = storage
         let prepare = prepareImportFiles
+        let lowMemory = store?.constrainedMemory == true
         let previewIndex: Int? = {
             guard !insert, count == 0, urls.count == 1, urls[0].pathExtension.lowercased() == "pdf" else { return nil }
             if let page = pendingView?.selection ?? pendingReveal?.page { return page }
@@ -113,7 +116,7 @@ extension Workspace {
                 let prepareMS = ReaderCloseSample.ms(openStart)
                 let file = urls[0]
                 var preview: Task<Void,Never>?
-                if let page = previewIndex, let size = try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize,
+                if !lowMemory, let page = previewIndex, let size = try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize,
                    size >= 8 * 1_048_576, size >= 96 * 1_048_576 || !PDFCheckCache.shared.mayReuse(size:size) {
                     preview = Task.detached(priority:.userInitiated) { [weak self] in
                         guard let bytes = try? PDFImportProbe053.preview(file,page:page), !Task.isCancelled else { return }
@@ -121,8 +124,8 @@ extension Workspace {
                     }
                 }
                 defer { preview?.cancel() }
-                async let prefetch = ReadingDocumentStore.prefetch(file,storage:root)
-                let pdf = try PDFCheckCache.shared.read(file)
+                async let prefetch = ReadingDocumentStore.prefetch(file,storage:root,priorityPage:lowMemory ? nil : previewIndex)
+                let pdf = try PDFCheckCache.shared.read(file,lowMemory:lowMemory)
                 try Task.checkCancellation()
                 let records = ReaderCloseSample.now()
                 let prefetched = await prefetch

@@ -112,6 +112,19 @@ extension Workspace {
                 } catch {
                     if error is FileConflict { saveConflict = true; status = error.localizedDescription }
                     else { self.error = "保存失败，修改仍保留：" + error.localizedDescription }
+                    // A failed companion write never authorizes closing. Preserve the
+                    // captured edit now, without waiting for the next debounce timer.
+                    if request.companionOnly, closingInProgress, revision == version,
+                       privateDataGeneration == privateVersion, historySource?.standardizedFileURL == identity {
+                        do {
+                            try await Task.detached(priority:.utility) {
+                                try RecoveryWriter.shared.flush(request.archive,to:request.recovery,generation:request.recoveryGeneration)
+                            }.value
+                            recoveryStatus = "保存未完成，已保留恢复副本"
+                        } catch {
+                            recoveryStatus = "恢复副本写入失败，请保留窗口并另存"
+                        }
+                    }
                     return false
                 }
             }
@@ -127,6 +140,17 @@ extension Workspace {
 
     /// A close must include edits made while an earlier save was in flight.
     func finishPendingSave() async -> Bool {
+        if let pendingReaderClose { return await pendingReaderClose.value }
+        if !dirty && !saving && closePrepared && !captureInProgress && !canDiscardEmptyCreation { return true }
+        let worker = Task { @MainActor [self] in
+            defer { self.pendingReaderClose = nil }
+            return await self.drainReaderChanges()
+        }
+        pendingReaderClose = worker
+        return await worker.value
+    }
+
+    private func drainReaderChanges() async -> Bool {
         if canDiscardEmptyCreation { return discardWork() }
         if !dirty && !saving && closePrepared && !captureInProgress { return true }
         closingInProgress = true

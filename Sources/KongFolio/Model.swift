@@ -159,7 +159,24 @@ enum MarkupColor: String, CaseIterable, Identifiable {
 /// Everything KongFolio keeps per page, stored in one array aligned with the document.
 /// Page operations remap this array once instead of rewriting several index-keyed dictionaries.
 struct PageMeta {
-    var ocrOriginal: Data?
+    private var original: Data?
+    private(set) var deferredOriginal: String?
+    var hasOriginal: Bool { original != nil || deferredOriginal != nil }
+    var ocrOriginal: Data? {
+        get {
+            if let original { return original }
+            guard let deferredOriginal else { return nil }
+            return Data(base64Encoded:deferredOriginal)
+        }
+        set { original = newValue; deferredOriginal = nil }
+    }
+    init(ocrOriginal:Data? = nil, ocrRegions:[RecognizedLine]? = nil, readingID053:String? = nil,
+         deferredOriginal:String? = nil) {
+        original = ocrOriginal
+        self.ocrRegions = ocrRegions
+        self.readingID053 = readingID053
+        self.deferredOriginal = deferredOriginal
+    }
     var ocrRegions: [RecognizedLine]?
     var readingID053:String? = nil
 }

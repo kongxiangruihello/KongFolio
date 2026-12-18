@@ -6,7 +6,7 @@ extension Workspace {
     // Metadata read from the PDF is recoverable from that file; only reader edits need a private copy.
     var hasPrivateReadingData: Bool {
         !bookmarks.isEmpty || !signatureLayers.isEmpty || !tableDrafts.isEmpty || wordDraftArchive != nil ||
-        pageMeta.contains { $0.readingID053 != nil || $0.ocrOriginal != nil || $0.ocrRegions != nil } ||
+        pageMeta.contains { $0.readingID053 != nil || $0.hasOriginal || $0.ocrRegions != nil } ||
         bibliography != ReadingServices.bibliography(from: document)
     }
     // Start the ordinary verified companion write while the reader is still open.
@@ -22,7 +22,8 @@ extension Workspace {
         directSaveTask?.cancel()
         guard !saveConflict, dirty, projectURL != nil || sourceURL?.pathExtension.lowercased() == "pdf" else { return }
         let early = earlyCompanionSave && !busy && !drawingInProgress && placingSignature == nil
-        let delay = early ? 0.08 : max(1.2, recoveryDelay)
+        // Start a large companion write early, coalescing edits within one frame.
+        let delay = early ? 0.025 : max(1.2, recoveryDelay)
         directSaveTask = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
             guard let self, !Task.isCancelled, self.dirty else { return }

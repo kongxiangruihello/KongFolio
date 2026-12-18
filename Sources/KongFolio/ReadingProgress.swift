@@ -204,9 +204,11 @@ extension Workspace {
     }
     func saveReadingRecord(capture: Bool = true, markVisited: Bool = false, updateDate:Bool = true, finishing: Bool = false) {
         guard !browsingReadingReference, let path = progressPath, count > 0, (0..<count).contains(selection) else { return }
+        if finishing { readingSaveTask?.cancel(); readingSaveTask = nil }
         if capture { captureReadingPosition(scheduleSave: false, scheduleRecovery: !finishing) }
         var record = ReadingProgress.load(path: path, defaults: readingDefaults)
-        record.last = selection; record.pages = count; if updateDate { record.date = Date() }; record.title = displayName
+        let previous = record
+        record.last = selection; record.pages = count; record.title = displayName
         record.pageLabel = printedPageLabel(selection)
         record.sidebar = sidebarTab.rawValue
         record.panelWidth = bookSidebarWidth
@@ -222,8 +224,12 @@ extension Workspace {
             }
         }
         if markVisited { record.visited.insert(selection) }
+        // Avoid re-encoding the visited-page set for duplicate scroll callbacks.
+        if updateDate && (finishing || previous != record || (record.date?.timeIntervalSinceNow ?? -60) < -15) {
+            record.date = Date()
+        }
         readingProgress = record; progressLoadedFor = path
-        record.save(path: path, defaults: readingDefaults)
+        if previous != record { record.save(path:path,defaults:readingDefaults) }
         if let store, let entry = store.readingBatchEntry(for:self) {
             let position = ViewPosition(selection:selection,x:record.x,y:record.y,scale:record.scale)
             store.updateBatchEntry(entry.id) {

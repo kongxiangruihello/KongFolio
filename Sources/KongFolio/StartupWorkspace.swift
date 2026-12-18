@@ -3,7 +3,7 @@ import Foundation
 extension WorkspaceStore {
     func sampleRuntimeMemory(resident: Int? = nil) {
         residentMemoryMB = resident ?? RuntimeMemory.residentMB()
-        constrainedMemory = RuntimeMemory.constrained(resident: residentMemoryMB,budget:memoryBudgetMB,wasConstrained:constrainedMemory)
+        constrainedMemory = ProcessInfo.processInfo.systemUptime < pressureUntil || RuntimeMemory.constrained(resident: residentMemoryMB,budget:memoryBudgetMB,wasConstrained:constrainedMemory)
         documentTasks.maximumActive = constrainedMemory ? 1 : 2
         OCRResourceGate.shared.setMaximum(constrainedMemory ? 1 : 2)
         Task { await ImportLimiter.shared.setMaximum(constrainedMemory ? 1 : 2) }

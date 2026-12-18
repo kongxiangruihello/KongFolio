@@ -9,6 +9,7 @@ struct BookmarkSidebar: View {
     @State private var proposed = ""
     @State private var matches: [PageBookmark] = []
     @State private var completed: Request?
+    @State private var visibleCount = 128
 
     private struct Request: Equatable {
         let items: [PageBookmark]
@@ -33,6 +34,7 @@ struct BookmarkSidebar: View {
             Spacer(minLength:0)
         }
         .task(id:request) {
+            visibleCount = 128
             guard !direct else { completed = nil; matches = []; return }
             if !request.query.isEmpty {
                 do { try await Task.sleep(nanoseconds:120_000_000) } catch { return }
@@ -105,7 +107,7 @@ struct BookmarkSidebar: View {
             Text(workspace.bookmarkPrintedPages(query) == nil ? "没有匹配的书签" : "没有符合该印刷页码的书签，请核对已保存的页码段。")
                 .foregroundStyle(.secondary).padding(10)
         } else {
-            List(items) { item in
+            List(items.prefix(visibleCount)) { item in
                 HStack(spacing:6) {
                     Button { workspace.selectPage(item.page) } label: {
                         VStack(alignment:.leading,spacing:3) {
@@ -126,6 +128,10 @@ struct BookmarkSidebar: View {
                     Button { workspace.deleteBookmark(item.id) } label: { AppIcon("trash") }
                         .buttonStyle(.plain).disabled(!workspace.canEditBookmarks)
                         .help("删除书签，可撤销").accessibilityLabel("删除书签")
+                }.onAppear {
+                    if visibleCount < items.count, item.id == items[visibleCount - 1].id {
+                        visibleCount = min(items.count,visibleCount + 128)
+                    }
                 }.listRowBackground(item.page == workspace.selection ? Color.accentColor.opacity(0.12) : Color.clear)
             }
         }
