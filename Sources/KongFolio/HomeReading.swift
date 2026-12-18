@@ -173,7 +173,6 @@ extension WorkspaceStore {
     func resumeHomeSearch(_ search: HomeReadingSearch) async throws {
         if search.scope == .library {
             readingLibraryNavigation = nil
-            readingLibraryPreferredKind = nil
             homeSearchRequest = HomeSearchRequest(search:search)
             openReadingDesk(.search,window:true)
             return
