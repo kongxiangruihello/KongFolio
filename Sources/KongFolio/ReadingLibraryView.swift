@@ -8,7 +8,8 @@ struct ReadingLibraryView: View {
     var bookSource:ReadingCitation? = nil
     var initialItem:ReadingLibraryID? = nil
     @State private var openedInitialItem = false
-    var showsDeskHeader = false
+    @Environment(\.isReadingDesk) private var desk
+    @State private var filtersPresented = false
     @State private var restoredSession = false
     @State private var query = ""
     @State private var recent = false
@@ -102,7 +103,7 @@ struct ReadingLibraryView: View {
     }
 
     private var layout:some View {
-        ReadingBrowserLayout(hasEditor:editing != nil,compact:compact,deskSection:showsDeskHeader ? $section : nil,onBack:{ editing = nil;selection = [] }) {
+        ReadingBrowserLayout(hasEditor:editing != nil,compact:compact,onBack:{ editing = nil;selection = [] }) {
             browser
         } editor: {
             editor
@@ -218,25 +219,55 @@ struct ReadingLibraryView: View {
                     Button("完成这条，查看下一条",action:finishTriage).disabled(editing == nil || journal.unreadable)
                 }
             }
-            DisclosureGroup("筛选与整理") {
-                ScrollView {
-                VStack(alignment:.leading,spacing:8) {
-                    HStack { savedFilters;Spacer() }
-                    HStack { Toggle("近七天",isOn:$recent);Toggle("未加标签",isOn:$untagged) }
+            if desk {
+                HStack {
                     typePicker
-                    TextField("按标签筛选",text:$tag).textFieldStyle(.roundedBorder)
-                    topicPicker
-                    Toggle("最近删除",isOn:$removed)
-                    ReadingSearchControls053(options:$options053,showScope:false)
-                }.padding(.top,6)
-                }.frame(maxHeight:280)
-            }.font(.system(size:13))
+                    Spacer()
+                    Button { filtersPresented.toggle() } label: {
+                        Label(hasFilters ? "已筛选" : "筛选与整理",systemImage:"line.3.horizontal.decrease.circle")
+                    }.buttonStyle(.borderless)
+                    .popover(isPresented:$filtersPresented) {
+                        VStack {
+                            HStack {
+                                Text("筛选与整理").font(ShelfInk.book)
+                                Spacer()
+                                Button("完成") { filtersPresented = false }
+                            }
+                            Divider()
+                            ScrollView { filterControls }
+                        }.padding(14).frame(width:340,height:365)
+                    }
+                }.controlSize(.small)
+                Divider()
+            } else {
+                DisclosureGroup("筛选与整理") {
+                    ScrollView { filterControls }.frame(maxHeight:280)
+                }.font(.system(size:13))
+            }
             if let checkpoint = journal.bulkCheckpoint { Button("撤销："+checkpoint.label) { do { try journal.undoBulk() } catch { filterMessage = error.localizedDescription } }.disabled(!journal.canUndoBulk) }
             if !filterMessage.isEmpty { Text(filterMessage).font(.caption).foregroundStyle(.orange) }
             itemList
             ReadingPageControls(pagination:pagination,page:$page,size:$size)
             if selection.count > 1 { Text("已选 \(selection.count) 条；删除后可在“最近删除”恢复。").font(.caption) }
         }
+    }
+    private var hasFilters: Bool {
+        let o = options053
+        return removed || recent || untagged || !tag.isEmpty || !topic.isEmpty || o.exact ||
+            !o.author.isEmpty || !o.book.isEmpty || o.firstPage != nil || o.lastPage != nil ||
+            o.after != nil || o.before != nil || o.review != nil || o.triage != nil ||
+            !o.meaning.isEmpty || !o.chapter.isEmpty
+    }
+    private var filterControls: some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack { savedFilters;Spacer() }
+            HStack { Toggle("近七天",isOn:$recent);Toggle("未加标签",isOn:$untagged) }
+            typePicker
+            TextField("按标签筛选",text:$tag).textFieldStyle(.roundedBorder)
+            topicPicker
+            Toggle("最近删除",isOn:$removed)
+            ReadingSearchControls053(options:$options053,showScope:false)
+        }.padding(.top,6)
     }
     private var pageItems:[ReadingLibraryItem] { Array(items.dropFirst(pagination.range.lowerBound).prefix(pagination.size)) }
     private var itemList:some View {
@@ -248,6 +279,7 @@ struct ReadingLibraryView: View {
             .contextMenu(forSelectionType:ReadingLibraryID.self) { ids in
                 ReadingLibraryContextMenu(context:ReadingLibraryContext.resolve(ids,state:journal.state,removed:removed),readOnly:journal.unreadable) { action in performContext(action,ids:ids) }
             } primaryAction:{ ids in performContext(.edit,ids:ids) }
+            .scrollContentBackground(desk ? .hidden : .automatic)
             .accessibilityLabel("全部阅读资料")
             .overlay {
                 if !searching053,!query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,items.isEmpty {
@@ -258,7 +290,7 @@ struct ReadingLibraryView: View {
                     }.padding().allowsHitTesting(false)
                 }
             }
-            .frame(minHeight:120,maxHeight:.infinity)
+            .frame(minHeight:desk ? 54 : 120,maxHeight:.infinity)
     }
     private func libraryRow(_ item:ReadingLibraryItem)->some View {
         VStack(alignment:.leading,spacing:4) {
@@ -267,8 +299,11 @@ struct ReadingLibraryView: View {
                     Text("\(index+1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         .accessibilityLabel("第 \(index+1) 个选中")
                 }
-                if options053.showKind { Text(item.kind).font(.caption).foregroundStyle(.secondary).frame(width:62,alignment:.leading) }
-                Text(SearchResultHighlight.text(item.title,query:query)).lineLimit(2).help(item.title).frame(maxWidth:options053.table ? options053.titleWidth:.infinity,alignment:.leading)
+                if desk && !options053.table && options053.showKind {
+                    Text(item.kind).font(.caption.weight(.medium)).padding(.horizontal,5).padding(.vertical,2)
+                        .background(Color.primary.opacity(0.065),in:RoundedRectangle(cornerRadius:3)).fixedSize()
+                } else if options053.showKind { Text(item.kind).font(.caption).foregroundStyle(.secondary).frame(width:62,alignment:.leading) }
+                Text(SearchResultHighlight.text(item.title,query:query)).font(desk && !options053.table ? ShelfInk.book : .body).lineLimit(2).help(item.title).frame(maxWidth:options053.table ? options053.titleWidth:.infinity,alignment:.leading)
                 if options053.table,options053.showSource { Text(item.sourceSummary).font(.caption).lineLimit(2).frame(width:options053.sourceWidth,alignment:.leading).help(item.sourceSummary) }
             }
             if !options053.table,options053.showSource,!item.sourceSummary.isEmpty { Text(item.sourceSummary).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(item.sourceSummary) }
@@ -290,6 +325,7 @@ struct ReadingLibraryView: View {
             }
         }
         .frame(maxWidth:.infinity,alignment:.leading)
+        .padding(.vertical,desk && !options053.table ? 6 : 0)
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded {
             // Draggable rows must also activate when List does not change selection.
@@ -304,7 +340,7 @@ struct ReadingLibraryView: View {
             if let editing {
                 switch editing {
                 case .record(let id):
-                    if let record = journal.record(id) { ReadingSearchMatches(store:store,item:.record(record),query:query,scope:options053.scope,exact:options053.exact);LibraryRecordDetail(store:store,journal:journal,record:record,onNewLinkedNote:newLinkedNote,topPadding:showsDeskHeader ? 2 : 8).id(id).disabled(journal.unreadable || removed) }
+                    if let record = journal.record(id) { ReadingSearchMatches(store:store,item:.record(record),query:query,scope:options053.scope,exact:options053.exact);LibraryRecordDetail(store:store,journal:journal,record:record,onNewLinkedNote:newLinkedNote,topPadding:desk ? 2 : 8).id(id).disabled(journal.unreadable || removed) }
                 case .essay(let id):
                     if let essay = journal.essay(id) { ReadingSearchMatches(store:store,item:.essay(essay),query:query,scope:options053.scope,exact:options053.exact) }
                     LibraryEssayDetail(store:store,journal:journal,id:id,onExport:{section = .exports}).id(id).disabled(journal.unreadable || removed)
@@ -314,14 +350,22 @@ struct ReadingLibraryView: View {
 
     private var searchField:some View {
         VStack(alignment:.leading,spacing:8) {
-            ReadingSearchScopeMenu(store:store,title:bookSource == nil ? "全部资料库" : "当前书的阅读资料")
+            if desk {
+                HStack {
+                    ReadingSearchScopeMenu(store:store,title:"全部资料库")
+                    Spacer(minLength:4)
+                    scopePicker.labelsHidden()
+                }.menuStyle(.borderlessButton)
+            } else {
+                ReadingSearchScopeMenu(store:store,title:bookSource == nil ? "全部资料库" : "当前书的阅读资料")
+            }
             HStack(spacing:6) {
                 TextField("摘录、标注、评论、笔记或出处关键词",text:Binding(get:{query},set:{ value in
                     query = value
                     page = 0
                     rememberHomeSearch()
                 }))
-                    .textFieldStyle(.roundedBorder).focused($librarySearchFocused)
+                    .focused($librarySearchFocused).modifier(DeskSearchStyle(focused:librarySearchFocused))
                     .accessibilityLabel("阅读资料关键词").onSubmit(submitLibrarySearch)
                 if !query.isEmpty {
                     Button { query="";librarySearchFocused=true } label:{AppIcon("xmark.circle.fill")}
@@ -330,10 +374,13 @@ struct ReadingLibraryView: View {
                 Button("搜索",action:submitLibrarySearch).buttonStyle(.borderedProminent)
                     .accessibilityLabel("搜索阅读资料").help("查找资料库记录；输入时也会自动更新结果")
             }
-            Picker("搜索内容",selection:$options053.scope) {
-                ForEach(ReadingLibraryOptions053.Scope.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.menu)
+            if !desk { scopePicker }
         }
+    }
+    private var scopePicker:some View {
+        Picker("搜索内容",selection:$options053.scope) {
+            ForEach(ReadingLibraryOptions053.Scope.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+        }.pickerStyle(.menu)
     }
     private func submitLibrarySearch() {
         pendingFilterPage=nil;page=0;librarySearchFocused=true;searchSubmission=UUID();rememberHomeSearch()

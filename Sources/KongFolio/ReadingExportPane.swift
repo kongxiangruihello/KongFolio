@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ReadingExportPane: View {
+    @Environment(\.isReadingDesk) private var desk
     typealias Scope = ReadingExportScope
     @ObservedObject var store:WorkspaceStore
     @ObservedObject var journal:ReadingJournal
@@ -80,7 +81,7 @@ struct ReadingExportPane: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:14) {
                     HStack {
-                        Text("内容与格式").font(.headline)
+                        Text("内容与格式").font(desk ? ShelfInk.book : .headline)
                         Spacer()
                         Menu("套用模板") {
                             if let lastExport { Button("上次成功导出的设置") { apply(lastExport) }; Divider() }
@@ -148,8 +149,8 @@ struct ReadingExportPane: View {
     private var previewSection: some View {
         VStack(alignment:.leading,spacing:8) {
             ViewThatFits(in:.horizontal) {
-                HStack { Text("核对与预览").font(.headline); Spacer(); reviewActions }
-                VStack(alignment:.leading,spacing:8) { Text("核对与预览").font(.headline); reviewActions }
+                HStack { Text("核对与预览").font(desk ? ShelfInk.book : .headline); Spacer(); reviewActions }
+                VStack(alignment:.leading,spacing:8) { Text("核对与预览").font(desk ? ShelfInk.book : .headline); reviewActions }
             }
             let summary = ReadingExportOrdering.summary(snapshot)
             if summary.items > 0 {

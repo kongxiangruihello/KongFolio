@@ -5,6 +5,7 @@ struct ReadingDeskView: View {
     @ObservedObject var journal:ReadingJournal
     @Binding var section:ReadingDeskSection
     var compact = false
+    @Environment(\.isReadingDesk) private var desk
     @State private var query = ""
     @FocusState private var recordSearchFocused: Bool
     @State private var browsingSearchResults = false
@@ -52,11 +53,11 @@ struct ReadingDeskView: View {
     var body:some View {
         VStack(alignment:.leading,spacing:8) {
             if section == .excerpts, let feedback = store.readingExcerptFeedback { excerptFeedback(feedback) }
-            if !compact && section != .search {
-                ReadingDeskHeader(title:"阅读记录",section:$section)
+            if !compact {
+                ReadingDeskHeader(section:$section)
             }
             if section == .exports { ReadingExportPane(store:store,journal:journal) }
-            else if section == .search { ReadingLibraryView(store:store,journal:journal,section:$section,compact:compact,showsDeskHeader:!compact) }
+            else if section == .search { ReadingLibraryView(store:store,journal:journal,section:$section,compact:compact) }
             else if section == .essays { ReadingEssayPane(store:store,journal:journal) }
             else { records }
             Divider()
@@ -64,7 +65,7 @@ struct ReadingDeskView: View {
             if let message = journal.pdfCaptureMessage { Text(message).font(.caption).foregroundStyle(.orange) }
             if let backupError = journal.backupError { Text("记录保存不受影响，自动备份尚未完成："+backupError).font(.caption).foregroundStyle(.orange) }
             if journal.unreadable { Button("保留损坏文件并恢复上一份记录") { do { try journal.recoverPrevious() } catch { store.present(error) } } }
-        }.padding(compact ? 10 : 18)
+        }.padding(.horizontal,compact ? 10 : 18).padding(.vertical,10)
         .task(id:searchRequest) {
             let request = searchRequest
             guard request.section == .notes || request.section == .excerpts else { return }
@@ -190,7 +191,7 @@ struct ReadingDeskView: View {
                 query = value
                 rememberHomeDeskSearch()
             }))
-                .textFieldStyle(.roundedBorder).focused($recordSearchFocused).accessibilityLabel(recordSearchTitle)
+                .focused($recordSearchFocused).modifier(DeskSearchStyle(focused:recordSearchFocused)).accessibilityLabel(recordSearchTitle)
             if section == .notes {
                 Picker("笔记范围",selection:Binding(
                     get:{ path == nil && noteFilter == .current ? .all : noteFilter },
@@ -229,14 +230,15 @@ struct ReadingDeskView: View {
                 case .essay(let essay):
                     Button { rememberHomeDeskSearch(target:.essay(essay.id));journal.selectEssay(essay.id);section = .essays } label: {
                         VStack(alignment:.leading,spacing:3) {
-                            Label(essay.title,appIcon:"doc.text").lineLimit(2).help(essay.title)
+                            Label(essay.title,appIcon:"doc.text").font(desk ? ShelfInk.book : .body).lineLimit(2).help(essay.title)
                             let source = ReadingLibraryItem.essay(essay).citations053.first?.display ?? "独立笔记"
                             Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(source)
                         }
                     }.buttonStyle(.plain)
                 }
             } }
-                .frame(minHeight:100,maxHeight:.infinity)
+                .scrollContentBackground(desk ? .hidden : .automatic)
+                .frame(minHeight:desk ? 54 : 100,maxHeight:.infinity)
                 .overlay { if hits.isEmpty { Text("这里保存你的摘录、标注、评论和笔记").font(.caption).foregroundStyle(.secondary).allowsHitTesting(false) } }
                 .task(id:excerptScrollTarget) {
                     guard let id = excerptScrollTarget else { return }
@@ -354,7 +356,7 @@ struct ReadingDeskView: View {
                 store.readingRecordID = record.id
             } label: {
                 VStack(alignment:.leading,spacing:3) {
-                    Text(record.displayTitle).lineLimit(2).help(record.displayTitle)
+                    Text(record.displayTitle).font(desk ? ShelfInk.book : .body).lineLimit(2).help(record.displayTitle)
                     if record.kind == .note {
                         Text(record.noteSourceSummary).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(record.noteSourceSummary)
                     } else if let source = record.citations.first {
@@ -363,10 +365,10 @@ struct ReadingDeskView: View {
                     if let remark = record.excerptRemark, !remark.isEmpty {
                         Text(remark).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    if !record.tags.isEmpty { Text(record.tags.joined(separator:" · ")).font(.caption).foregroundStyle(.blue) }
+                    if !record.tags.isEmpty { Text(record.tags.joined(separator:" · ")).font(.caption).foregroundStyle(desk ? Color.accentColor : Color.blue) }
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
-        }.padding(.vertical,3).listRowBackground(highlightedExcerpt == record.id ? Color.accentColor.opacity(0.23) :
+        }.padding(.vertical,desk ? 7 : 3).listRowBackground(highlightedExcerpt == record.id ? Color.accentColor.opacity(0.23) :
                                                        (store.readingRecordID == record.id ? Color.accentColor.opacity(0.10) : .clear))
     }
 }
@@ -601,20 +603,6 @@ struct ReadingRecordImage: View {
     }
 }
 
-struct ReadingDeskHeader: View {
-    let title: String
-    @Binding var section: ReadingDeskSection
-
-    var body: some View {
-        VStack(alignment:.leading,spacing:8) {
-            Text(title).font(.headline)
-            Picker("记录类型",selection:Binding(get:{section == .essays ? .notes : section},set:{section = $0})) {
-                ForEach(ReadingDeskSection.allCases.filter{$0 != .essays},id:\.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.menu)
-        }
-    }
-}
-
 @MainActor final class ReadingDeskSession:ObservableObject {
     @Published var section:ReadingDeskSection
     init(_ section:ReadingDeskSection) { self.section = section }
@@ -622,7 +610,16 @@ struct ReadingDeskHeader: View {
 struct ReadingDeskWindowView: View {
     @ObservedObject var store:WorkspaceStore
     @ObservedObject var session:ReadingDeskSession
-    var body:some View { ReadingDeskView(store:store,journal:store.journal,section:$session.section).task { await store.importLegacyReadingRecords() } }
+    @Environment(\.colorScheme) private var scheme
+    var body:some View {
+        let ink = ShelfInk.jade(scheme)
+        ReadingDeskView(store:store,journal:store.journal,section:$session.section)
+            .environment(\.isReadingDesk,true)
+            .environment(\.toolbarIconTone,ink)
+            .tint(ink).accentColor(ink)
+            .background(ShelfInk.paper(scheme))
+            .task { await store.importLegacyReadingRecords() }
+    }
 }
 @MainActor final class ReadingDeskWindowManager {
     static let shared = ReadingDeskWindowManager()
@@ -666,7 +663,7 @@ struct ReadingRecordPicker: View {
         VStack(alignment:.leading,spacing:10) {
             Text("选择要关联的摘录").font(.headline); TextField("查找摘录或书名",text:$query)
             List(Array(records.dropFirst(pagination.range.lowerBound).prefix(pagination.size))) { record in
-                HStack { VStack(alignment:.leading) { Text(record.displayTitle).lineLimit(2); Text(record.citations.map(\.display).joined(separator:" · ")).font(.caption).lineLimit(1) }; Spacer(); Button("关联") { choose(record); dismiss() } }
+                HStack { VStack(alignment:.leading) { Text(record.displayTitle).font(desk ? ShelfInk.book : .body).lineLimit(2); Text(record.citations.map(\.display).joined(separator:" · ")).font(.caption).lineLimit(1) }; Spacer(); Button("关联") { choose(record); dismiss() } }
             }
             ReadingPageControls(pagination: pagination, page: $page, size: $pageSize)
             Button("关闭") { dismiss() }
