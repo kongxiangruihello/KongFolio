@@ -17,7 +17,7 @@ struct ReadingHistoryOnlyView: View {
         let pagination = ReadingPagination(total:items.count,page:page,size:20)
         VStack(alignment:.leading,spacing:10) {
             Text("阅读历史独立保存，打开文件不会自动加入书架。").font(.caption)
-            TextField("搜索阅读过的文件",text:$query)
+            ShelfSearch(prompt:"搜索阅读过的文件",query:$query)
             PanelRow {
                 Button(query.isEmpty ? "全选" : "全选搜索结果") { selected = Set(items.map(\.id)) }.disabled(items.isEmpty)
                 Button("取消选择") { selected.removeAll() }.disabled(selected.isEmpty)
@@ -30,8 +30,11 @@ struct ReadingHistoryOnlyView: View {
                         if value { selected.insert(item.id) } else { selected.remove(item.id) }
                     })).labelsHidden().help("选择 "+item.title)
                     VStack(alignment:.leading) {
-                        Text(item.title).lineLimit(1).help(item.title+"\n"+item.path)
-                        Text("读到第 \(item.progress.last+1) 页").font(.caption)
+                        Text(item.title).font(ShelfInk.book).lineLimit(2).help(item.title+"\n"+item.path)
+                        HStack {
+                            if let date = item.progress.date { Text(date,style:.date) }
+                            Text("读到第 \(item.progress.last+1) 页")
+                        }.font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button("继续阅读") {
@@ -46,8 +49,9 @@ struct ReadingHistoryOnlyView: View {
                             catch { message = error.localizedDescription }
                         }
                     }.buttonStyle(.borderless)
-                }
-            }
+                }.padding(.vertical,6).listRowBackground(Color.clear)
+            }.scrollContentBackground(.hidden)
+            Divider()
             HStack {
                 Text("共 \(items.count) 本")
                 Spacer()
@@ -67,6 +71,7 @@ struct ReadingHistoryOnlyView: View {
                 }
             }
         }
+        .padding(16)
         .task(id:revision) {
             let snapshot = store.readingDefaults.dictionaryRepresentation()
             let values = await Task.detached(priority:.utility) { ReadingProgress.history(snapshot:snapshot) }.value

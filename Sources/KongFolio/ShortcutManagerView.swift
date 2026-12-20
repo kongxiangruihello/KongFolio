@@ -9,10 +9,13 @@ struct ShortcutManagerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("集中管理此版本保存或拷贝过的阅读链接；旧快捷方式可手动导入。").font(.caption).foregroundStyle(.secondary)
-            PanelRow { TextField("搜索快捷方式", text: $query); Button("导入已有快捷方式…") { importFiles() } }
+            HStack {
+                ShelfSearch(prompt:"搜索快捷方式", query:$query)
+                Button("导入已有快捷方式…") { importFiles() }.fixedSize()
+            }
             List(library.shortcuts.filter { query.isEmpty || ($0.shortcut.title + $0.shortcut.path).localizedCaseInsensitiveContains(query) }) { item in
                 VStack(alignment: .leading, spacing: 6) {
-                    TextField("快捷方式名称", text: Binding(get: { library.shortcuts.first { $0.id == item.id }?.shortcut.title ?? "" }, set: { value in perform { try library.renameShortcut(item.id, title: value) } })).font(.headline)
+                    TextField("快捷方式名称", text: Binding(get: { library.shortcuts.first { $0.id == item.id }?.shortcut.title ?? "" }, set: { value in perform { try library.renameShortcut(item.id, title: value) } })).font(ShelfInk.book).textFieldStyle(.plain)
                     Text(item.shortcut.mode.title + (item.shortcut.mode == .fixed ? " · 第 \(item.shortcut.position.selection + 1) 页" : "")).font(.caption)
                     Text(item.shortcut.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     PanelRow {
@@ -27,10 +30,12 @@ struct ShortcutManagerView: View {
                         }
                         Button("移除记录") { perform { try library.removeShortcut(item.id) } }.help("只移除管理记录，原文件和导出的快捷方式保留")
                     }
-                }.padding(.vertical, 5)
-            }
+                }.padding(12)
+                    .background(Color.accentColor.opacity(0.05),in:RoundedRectangle(cornerRadius:6))
+                    .listRowBackground(Color.clear)
+            }.scrollContentBackground(.hidden)
             if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
-        }
+        }.padding(16)
     }
     private func importFiles() {
         let panel = NSOpenPanel(); panel.allowedContentTypes = [ReadingShortcut.fileType]; panel.allowsMultipleSelection = true

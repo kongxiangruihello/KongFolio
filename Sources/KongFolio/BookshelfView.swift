@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 struct BookLibraryView: View {
     @ObservedObject var store: WorkspaceStore
     @ObservedObject var library: BookLibrary
+    @Environment(\.colorScheme) private var scheme
+    private var ink: Color { ShelfInk.jade(scheme) }
+    @State private var showRecent = true
     @StateObject private var addition = ManualShelfAddition()
     @AppStorage("KongFolio.shelf.sort") private var sort = ShelfSort.recent
     @AppStorage("KongFolio.shelf.grid") private var grid = false
@@ -135,12 +138,22 @@ struct BookLibraryView: View {
         GeometryReader { geometry in
             HStack(spacing:0) {
                 if geometry.size.width >= 720 { sidebar;Divider() }
-                VStack(alignment:.leading,spacing:12) {
+                VStack(alignment:.leading,spacing:9) {
                     toolbar(books)
                     if !recent.isEmpty { continueReading(recent) }
                     if geometry.size.width < 720 { scopeMenu }
-                    if let detail = focused.flatMap({ id in visible.first { $0.id == id } }) { details(detail) }
-                    browserCollection(visible)
+                    let detail = visible.first { $0.id == focused }
+                    let wide = geometry.size.width >= 940
+                    if !wide, let detail {
+                        ScrollView { details(detail, wide:false) }.frame(height:126)
+                    }
+                    HStack(alignment:.top,spacing:12) {
+                        browserCollection(visible).frame(maxWidth:.infinity,maxHeight:.infinity)
+                        if wide, let detail {
+                            ScrollView { details(detail, wide:true) }.frame(width:268)
+                        }
+                    }.frame(maxHeight:.infinity)
+                    Divider()
                     paginationBar(pagination)
                     feedback
                 }
@@ -250,7 +263,7 @@ struct BookLibraryView: View {
     private var sidebar: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:3) {
-                Text("个人书架").font(.headline).padding(.bottom,10)
+                Text("书目分类").font(ShelfInk.book).foregroundStyle(ink).padding(.bottom,10)
                 ForEach(builtIn.indices,id:\.self) { index in
                     let item = builtIn[index]
                     scopeButton(item.0,item.1,item.2)
@@ -286,14 +299,16 @@ struct BookLibraryView: View {
                     }
                 }
             }.padding(14)
-        }.frame(width:160)
+        }.frame(width:160).background(ink.opacity(0.045))
     }
 
     private func scopeButton(_ key:String,_ title:String,_ icon:String) -> some View {
         Button { scope = key } label: {
             Label(title,appIcon:icon).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
                 .padding(.horizontal,8).padding(.vertical,6)
-                .background(scope == key ? Color.accentColor.opacity(0.15) : .clear,in:RoundedRectangle(cornerRadius:6))
+                .foregroundStyle(scope == key ? ink : Color.primary)
+                .fontWeight(scope == key ? .semibold : .regular)
+                .background(scope == key ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:6))
         }.buttonStyle(.plain).help(title)
     }
 
@@ -317,8 +332,8 @@ struct BookLibraryView: View {
 
     private func toolbar(_ books:[LibraryBook]) -> some View {
         VStack(alignment:.leading,spacing:8) {
-            PanelRow {
-                TextField("搜索书名、刊名、期次或标签",text:$query).textFieldStyle(.roundedBorder)
+            HStack {
+                ShelfSearch(prompt:"搜索书名、刊名、期次或标签",query:$query)
                 Menu {
                     Button("添加书籍…") { ShelfChooser.open(title:"添加到个人书架",multiple:true,action:previewImport) }
                     Button("添加当前 PDF") {
@@ -368,36 +383,57 @@ struct BookLibraryView: View {
                 Button("搜索 PDF 正文…") {
                     search(selected.isEmpty ? books : library.books.filter{selected.contains($0.id)})
                 }.disabled(books.isEmpty && selected.isEmpty || store.folderSearch.running)
-            }
+            }.buttonStyle(.borderless).controlSize(.small)
         }
     }
 
     private func continueReading(_ books:[LibraryBook]) -> some View {
         VStack(alignment:.leading,spacing:7) {
-            Text("继续阅读").font(.headline)
-            ScrollView(.horizontal,showsIndicators:false) {
-                HStack(spacing:8) {
-                    ForEach(books) { book in
-                        VStack(alignment:.leading,spacing:4) {
-                            Button { open(book) } label: {
-                                HStack(spacing:8) {
-                                    LibraryCover(path:book.path).frame(width:34,height:44)
-                                    VStack(alignment:.leading,spacing:4) {
-                                        Text(book.title).font(.callout.weight(.semibold)).lineLimit(1)
-                                        if let line = progressLine(book) {
-                                            Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                        }
-                                    }
-                                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                            }.buttonStyle(.plain).help(book.title)
-                            bookReadingStatus(book)
-                        }.padding(8).frame(width:172,alignment:.leading)
-                            .background(.quaternary.opacity(0.55),in:RoundedRectangle(cornerRadius:8))
-                            .contextMenu { bookActions(book) }
-                    }
-                }
+            Button { showRecent.toggle() } label: {
+                HStack(spacing:7) {
+                    Text("继续阅读").font(ShelfInk.book)
+                    Image(systemName:showRecent ? "chevron.down" : "chevron.right").font(.caption)
+                    Rectangle().fill(ink.opacity(0.20)).frame(height:1)
+                }.foregroundStyle(ink).contentShape(Rectangle())
+            }.buttonStyle(.plain).help(showRecent ? "收起继续阅读" : "展开继续阅读")
+            if showRecent {
+                ScrollView(.horizontal,showsIndicators:true) {
+                    HStack(spacing:10) {
+                        ForEach(books) { book in recentCard(book) }
+                    }.padding(.bottom,4)
+                }.fixedSize(horizontal:false,vertical:true)
             }
         }
+    }
+
+    private func recentCard(_ book:LibraryBook) -> some View {
+        VStack(alignment:.leading,spacing:5) {
+            Button { open(book) } label: {
+                HStack(spacing:10) {
+                    LibraryCover(path:book.path).frame(width:41,height:55)
+                        .shadow(color:.black.opacity(0.12),radius:2,y:1)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(book.title).font(ShelfInk.book).lineLimit(2)
+                        if let line = progressLine(book) {
+                            Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).help(book.title)
+            HStack {
+                bookReadingStatus(book)
+                if let p = progress[book.path], p.pages > 0, p.date != nil {
+                    let fraction = min(1.0,max(0.0,(Double(p.last)+1)/Double(p.pages)))
+                    ProgressView(value:fraction).progressViewStyle(.linear).tint(ink)
+                        .accessibilityLabel("上次阅读位置")
+                    Text(fraction,format:.percent.precision(.fractionLength(0)))
+                        .font(.caption.monospacedDigit()).foregroundStyle(ink)
+                }
+            }
+        }.padding(10).frame(width:232,alignment:.leading)
+            .background(ink.opacity(0.055),in:RoundedRectangle(cornerRadius:6))
+            .overlay(alignment:.leading) { Rectangle().fill(ink.opacity(0.65)).frame(width:2) }
+            .contextMenu { bookActions(book) }
     }
 
     private func browserCollection(_ books:[LibraryBook]) -> some View {
@@ -419,7 +455,7 @@ struct BookLibraryView: View {
                     .onDrag { NSItemProvider(object:book.id.uuidString as NSString) }
                     .help("拖动调整待读顺序")
                 VStack(alignment:.leading,spacing:4) {
-                    bookLabel(book,lines:1)
+                    bookLabel(book,lines:2)
                     if library.isShelfQueueDeferred(book.id) {
                         Text("稍后处理").font(.caption).foregroundStyle(.secondary)
                     } else if library.catalog.queueCursor == book.id {
@@ -510,9 +546,9 @@ struct BookLibraryView: View {
             ForEach(summary.recent) { item in
                 let citation = item.citations053.first{ReadingBookIdentity.key($0.source.path) == ReadingBookIdentity.key(book.path)}
                 Button { revealRecord(item,citation:citation) } label: {
-                    HStack(spacing:6) {
-                        Text(item.kind).foregroundStyle(.secondary)
-                        Text(item.title).lineLimit(1)
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(item.kind).foregroundStyle(ink)
+                        Text(item.title).font(.callout).lineLimit(3)
                         if let citation { Text(citation.display).foregroundStyle(.secondary).lineLimit(1) }
                     }.font(.caption)
                 }.buttonStyle(.plain)
@@ -567,7 +603,7 @@ struct BookLibraryView: View {
                             bookLabel(book,lines:2)
                         }.padding(8)
                          .frame(maxWidth:.infinity,alignment:.leading)
-                         .background(focused == book.id ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:8))
+                         .background(focused == book.id ? ink.opacity(0.12) : Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:8))
                          .modifier(ShelfRowGestures(single:{focused = book.id},double:{open(book)}))
                          .contextMenu { bookActions(book) }
                          .id(book.id)
@@ -579,17 +615,17 @@ struct BookLibraryView: View {
                 HStack(spacing:10) {
                     check(book)
                     LibraryCover(path:book.path).frame(width:36,height:48)
-                    bookLabel(book,lines:1)
+                    bookLabel(book,lines:2)
                     Spacer(minLength:6)
                     if book.favorite { AppIcon("star.fill").foregroundStyle(.orange).accessibilityLabel("已收藏") }
                     Button { open(book) } label: { AppIcon("arrow.right.circle") }
                         .buttonStyle(.borderless).help("继续阅读").accessibilityLabel("继续阅读")
                 }.padding(.vertical,4).frame(maxWidth:.infinity,alignment:.leading)
                  .modifier(ShelfRowGestures(single:{focused = book.id},double:{open(book)}))
-                 .listRowBackground(focused == book.id ? Color.accentColor.opacity(0.10) : Color.clear)
+                 .listRowBackground(focused == book.id ? ink.opacity(0.11) : Color.clear)
                  .contextMenu { bookActions(book) }
                  .id(book.id)
-            }.listStyle(.inset)
+            }.listStyle(.inset).scrollContentBackground(.hidden)
         }
     }
 
@@ -605,7 +641,7 @@ struct BookLibraryView: View {
                         issue.volume.isEmpty ? "" : "卷 "+issue.volume,
                         issue.issue.isEmpty ? "" : "第 "+issue.issue+" 期"].filter{!$0.isEmpty}
         return VStack(alignment:.leading,spacing:4) {
-            Text(book.title).font(.callout.weight(.semibold)).lineLimit(lines).help(book.title)
+            Text(book.title).font(ShelfInk.book).lineLimit(lines).help(book.title)
             if !metadata.isEmpty { Text(metadata.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             bookReadingStatus(book)
             let line = progressLine(book)
@@ -634,13 +670,17 @@ struct BookLibraryView: View {
         .accessibilityValue(status.title)
     }
 
-    private func details(_ book:LibraryBook) -> some View {
+    private func details(_ book:LibraryBook, wide:Bool) -> some View {
         VStack(alignment:.leading,spacing:5) {
             HStack {
-                Text(book.title).font(.headline).lineLimit(1).help(book.title)
+                Text(book.title).font(ShelfInk.book).lineLimit(wide ? 3 : 1).help(book.title)
                 Spacer()
                 Button { focused = nil } label: { AppIcon("xmark") }
                     .buttonStyle(.borderless).help("收起书籍详情")
+            }
+            if wide {
+                LibraryCover(path:book.path).frame(height:94).frame(maxWidth:.infinity)
+                    .shadow(color:.black.opacity(0.14),radius:3,y:2).padding(.vertical,6)
             }
             PanelRow {
                 Button("续读") { if scope == "queue" { openQueued(book) } else { open(book) } }.buttonStyle(.borderedProminent)
@@ -652,10 +692,11 @@ struct BookLibraryView: View {
                 if fileStatus[book.path] == .missing { Button("重新定位…") { relink(book) } }
                 Spacer(minLength:0)
             }
+            Divider()
             recordOverview(book,summaries[ReadingBookIdentity.key(book.path)] ?? ShelfRecordSummary())
             Text(book.path).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 .truncationMode(.middle).help(book.path).textSelection(.enabled)
-        }.padding(10).background(.quaternary.opacity(0.42),in:RoundedRectangle(cornerRadius:8))
+        }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(ink.opacity(0.055),in:RoundedRectangle(cornerRadius:8))
     }
 
     private func editionMenu(_ book:LibraryBook) -> some View {
