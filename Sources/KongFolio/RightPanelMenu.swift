@@ -63,6 +63,8 @@ struct ReadingExcerptActions: View {
 struct RightReadingPanelLayout<Content: View>: View {
     @ObservedObject var store: WorkspaceStore
     @ViewBuilder var content: () -> Content
+    @Environment(\.colorScheme) private var scheme
+    private var ink: Color { ShelfInk.jade(scheme) }
     @State private var excerptDropTargeted = false
     @State private var reviewing = false
     @State private var showsPageRecords = false
@@ -127,11 +129,6 @@ struct RightReadingPanelLayout<Content: View>: View {
                 AppIcon("doc.text.magnifyingglass").foregroundStyle(showsPageRecords ? Color.accentColor : Color.secondary)
             }.buttonStyle(.borderless).help("查看本页已有记录").accessibilityLabel("查看本页已有记录")
                 .disabled(store.commandWorkspace?.readingJournalPath == nil || !store.canSearchPDF)
-            if !showsPageRecords && store.showReadingDesk && store.readingDeskSection == .notes {
-                Button { store.newReadingNote() } label: { AppIcon("plus") }
-                    .buttonStyle(.borderless).help("新建笔记").accessibilityLabel("新建笔记")
-                    .disabled(store.journal.unreadable)
-            }
             if store.showReadingDesk {
                 Button { store.openReadingDesk(store.readingDeskSection,window:true) } label: { AppIcon("arrow.up.left.and.arrow.down.right") }
                     .buttonStyle(.borderless).help("在独立窗口打开阅读资料").accessibilityLabel("在独立窗口打开阅读资料")
@@ -153,8 +150,17 @@ struct RightReadingPanelLayout<Content: View>: View {
                     reviewing = false
                     store.closeRightReadingPanel()
                 }
-            }.font(.system(size:12)).padding(.horizontal,8).padding(.vertical,6).background(.bar)
+            }.font(.system(size:12)).padding(.horizontal,8).padding(.vertical,6).background(ink.opacity(0.035))
             Divider()
+            if !showsPageRecords && isSelected(.notes) {
+                RecordMasthead(seal:"记",title:"阅读笔记") {
+                    if store.readingDeskSection == .notes {
+                        Button { store.newReadingNote() } label: { Label("新建",systemImage:"plus") }
+                            .buttonStyle(.borderless).help("新建笔记").accessibilityLabel("新建笔记")
+                            .disabled(store.journal.unreadable)
+                    }
+                }.padding(.horizontal,10).padding(.top,4)
+            }
             if showsPageRecords,let workspace = store.commandWorkspace,workspace.count > 0 {
                 ReadingPageRecordsPane(store:store,workspace:workspace,journal:store.journal) { showsPageRecords = false }.id(workspace.id)
             } else if store.showReadingDesk {
@@ -168,7 +174,10 @@ struct RightReadingPanelLayout<Content: View>: View {
             } else if let workspace = store.rightPDFSearchWorkspace {
                 ReadingSidebar(workspace:workspace,searchOnly:true).id(workspace.id).padding(.top,10)
             }
-        }.frame(maxHeight:.infinity).background(Color(nsColor:.windowBackgroundColor))
+        }.frame(maxHeight:.infinity).background(ShelfInk.paper(scheme))
+            .tint(ink).accentColor(ink)
+            .environment(\.toolbarIconTone,ink)
+            .environment(\.isReadingDesk,isSelected(.notes) || isSelected(.excerpts))
             .onChange(of:store.readingExcerptFeedback?.id) { _,id in if id != nil { showsPageRecords = false; reviewing = false } }
             .onChange(of:store.readingDeskSection) { _,_ in showsPageRecords = false }
             .onChange(of:store.homeSearchRequest) { _,request in
@@ -180,24 +189,25 @@ struct RightReadingPanelLayout<Content: View>: View {
     }
     private var excerptDropArea: some View {
         VStack(spacing:0) {
-            HStack {
+            RecordMasthead(seal:"摘",title:"文献摘录") {
                 Button("连续核对摘录") {
                     reviewBook = store.commandWorkspace?.readingJournalPath
                     reviewBatch = Set(store.readingBatch?.entries.map{ReadingBookIdentity.key($0.path)} ?? [])
                     reviewing = true
                 }.disabled(store.commandWorkspace?.readingJournalPath == nil && store.readingBatch == nil)
-                Spacer()
                 Menu { ReadingExcerptActions(store:store) } label: { AppIcon("ellipsis.circle") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .help("更多摘录操作").accessibilityLabel("更多摘录操作")
-            }.padding(.horizontal,10).padding(.top,8)
+            }.padding(.horizontal,10).padding(.top,4)
             if store.acceptsPDFExcerptDrop && store.canSearchPDF {
                 Label(excerptDropTargeted ? "松手保存摘录" : "把 PDF 选中的文字拖到这里",appIcon:"text.quote")
                     .font(.caption)
                     .foregroundStyle(excerptDropTargeted ? Color.accentColor : Color.secondary)
                     .frame(maxWidth:.infinity)
                     .padding(.vertical,8)
-                    .background(excerptDropTargeted ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.05))
+                    .background(ink.opacity(excerptDropTargeted ? 0.16 : 0.04),in:RoundedRectangle(cornerRadius:5))
+                    .overlay { RoundedRectangle(cornerRadius:5).stroke(ink.opacity(0.35),style:StrokeStyle(lineWidth:1,dash:[4,3])).allowsHitTesting(false) }
+                    .padding(.horizontal,10).padding(.top,4)
             }
             ReadingDeskView(store:store,journal:store.journal,section:$store.readingDeskSection,compact:true)
         }
@@ -229,8 +239,10 @@ struct RightReadingPanelLayout<Content: View>: View {
         Button(action:action) {
             Text(title).fontWeight(selected ? .semibold : .regular).fixedSize()
                 .padding(.horizontal,4).padding(.vertical,3)
-                .background(selected ? Color.accentColor.opacity(0.15) : .clear,in:RoundedRectangle(cornerRadius:4))
-        }.buttonStyle(.borderless).accessibilityAddTraits(selected ? [.isSelected] : [])
+                .foregroundStyle(selected ? ink : Color.secondary)
+                .overlay(alignment:.bottom) { Rectangle().fill(selected ? ink : Color.clear).frame(height:2) }
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
 

@@ -186,7 +186,7 @@ struct ReadingDeskView: View {
     }
     private var recordList: some View {
         VStack(alignment:.leading,spacing:8) {
-            ReadingSearchScopeMenu(store:store,title:recordSearchTitle)
+            ReadingSearchScopeMenu(store:store,title:recordSearchTitle).menuStyle(.borderlessButton).fixedSize()
             TextField(section == .notes ? "搜索笔记、书名或页码" : "搜索摘录、书名或页码",text:Binding(get:{query},set:{ value in
                 query = value
                 rememberHomeDeskSearch()
@@ -207,7 +207,7 @@ struct ReadingDeskView: View {
                 Toggle("最近七天",isOn:$recent)
             }.font(.caption)
             HStack {
-                TextField("按标签筛选",text:$tag)
+                TextField("按标签筛选",text:$tag).textFieldStyle(.roundedBorder)
                 Toggle("最近移除",isOn:$removed).font(.caption)
             }
             if section == .excerpts && !store.readingRecordSelection.isEmpty {
@@ -223,6 +223,7 @@ struct ReadingDeskView: View {
                     }
                 }.disabled(journal.unreadable)
             }
+            Divider()
             ScrollViewReader { proxy in
                 List { ForEach(Array(hits.dropFirst(pagination.range.lowerBound).prefix(pagination.size))) { hit in
                 switch hit {
@@ -246,7 +247,7 @@ struct ReadingDeskView: View {
                     if !Task.isCancelled { proxy.scrollTo(id,anchor:.center) }
                 }
             }
-            ReadingPageControls(pagination: pagination, page: $page, size: $pageSize)
+            ReadingPageControls(pagination: pagination, page: $page, size: $pageSize).controlSize(.small)
         }
     }
     private func excerptFeedback(_ feedback: ReadingExcerptFeedback) -> some View {
@@ -413,7 +414,7 @@ struct ReadingExcerptAppendButton: View {
             let selecting = workspace?.pdfExcerptAppendTarget == record.id
             let actionHint = record.kind == .image ? "继续框选图片，追加到这条摘录" : "继续拖选文字，追加到这条摘录"
             Button { store.togglePDFExcerptAppend(record.id) } label: {
-                Label(selecting ? "完成追加" : "选择更多", appIcon: selecting ? "checkmark" : "plus")
+                Label(selecting ? "完成追加" : "选择更多", systemImage: selecting ? "checkmark" : "plus")
             }
             .buttonStyle(.borderedProminent)
             .disabled(!selecting && workspace?.canQuickPDFExcerpt != true)
@@ -448,9 +449,9 @@ struct ReadingRecordDetail: View {
                 if current.excerptSegments != nil {
                     segmentedExcerpt
                 } else if current.kind != .note {
-                    HStack { Text("摘录原文").font(.caption); Spacer(); Button("原文与校订对照…") { showQuoteCorrection = true }; Button(editQuote ? "完成文字校正" : "校正摘录文字") { editQuote.toggle() } }
-                    if editQuote { ReadingWritingEditor(text:binding(\.quote),label:"摘录校订文字",identity:"quote:"+record.id.uuidString).id("quote:"+record.id.uuidString).frame(height:100).border(.quaternary) }
-                    else if !current.quote.isEmpty { Text(current.quote).textSelection(.enabled) }
+                    QuoteActions(editing:$editQuote,comparing:$showQuoteCorrection)
+                    if editQuote { ReadingWritingEditor(text:binding(\.quote),label:"摘录校订文字",identity:"quote:"+record.id.uuidString).id("quote:"+record.id.uuidString).frame(height:190).border(Color.accentColor.opacity(0.18)) }
+                    else if !current.quote.isEmpty { RecordQuote(current.quote) }
                 }
                 HStack { Button(store.pinnedReadingID == record.id ? "取消固定这条笔记" : "固定这条记录，翻页时继续写") { store.pinnedReadingID = store.pinnedReadingID == record.id ? nil : record.id };if store.pinnedReadingID == record.id { Text("已固定："+current.displayTitle).font(.caption).lineLimit(1) } }
                 ReadingRecordMetadataView(record:current)
@@ -461,25 +462,25 @@ struct ReadingRecordDetail: View {
                         Button("停止") { sourceNavigator.cancel() }
                     }
                 }
-                StableTextField("记录标题（可留空）",text:binding(\.title))
+                StableTextField("记录标题（可留空）",text:binding(\.title),fontSize:16)
                 if current.kind == .excerpt || current.kind == .image {
                     ReadingExcerptRemarkField(journal:journal,recordID:record.id)
                 }
-                if current.kind == .note && !current.quote.isEmpty { Text("关联原文").font(.caption); Text(current.quote).textSelection(.enabled) }
+                if current.kind == .note && !current.quote.isEmpty { RecordHeading("关联原文"); RecordQuote(current.quote) }
                 if current.kind == .image {
                     imageRecognition.onAppear { imageOCR.restoreSegments(current); startRequestedOCR() }
                 }
                 if let original = current.originalQuote ?? current.originalOCR { DisclosureGroup("校订前文字（保留）") { Text(original).textSelection(.enabled) } }
                 Text("原文引用与我的笔记分别保存；校订只修改摘录副本。").font(.caption).foregroundStyle(.secondary)
                 if current.kind == .note { Button("关联更多摘录…") { showLinkPicker = true } }
-                Text(current.kind == .note ? "我的笔记" : "我的理解与评论").font(.caption)
-                ReadingWritingEditor(text:binding(\.note),label:"阅读笔记正文",identity:"note:"+record.id.uuidString).id("note:"+record.id.uuidString).frame(minHeight:120).border(.quaternary)
+                RecordHeading(current.kind == .note ? "我的笔记" : "我的理解与评论")
+                ReadingWritingEditor(text:binding(\.note),label:"阅读笔记正文",identity:"note:"+record.id.uuidString).id("note:"+record.id.uuidString).frame(minHeight:190).border(Color.accentColor.opacity(0.18))
                 ReadingTagField(journal:journal,label:"标签，以逗号分隔",text:Binding(get:{current.tags.joined(separator:", ")},set:{ text in journal.editRecord(record.id) { $0.tags = Self.tags(text) } }))
                 ForEach(Array(current.citations.prefix(20).enumerated()),id:\.offset) { index,citation in
                     VStack(alignment:.leading) {
                         ReadingCitationEditor(journal:journal,record:record.id,index:index)
                         Text(current.wholeBook ? "《"+citation.title+"》 · 整本书" : citation.display).font(.caption).textSelection(.enabled)
-                        HStack {
+                        PanelRow(spacing:6) {
                             Button("原文上下文…") { contextSource = ReadingContextRequest(source:citation.source) }
                             Button("返回原文") { sourceNavigator.open(citation,record:current,store:store) }.disabled(sourceNavigator.busy)
                             Button("核对出处…") { sourceNavigator.open(citation,record:current,store:store,reviewOnly:true) }.disabled(sourceNavigator.busy)
@@ -661,11 +662,11 @@ struct ReadingRecordPicker: View {
     private var pagination: ReadingPagination { ReadingPagination(total: records.count, page: page, size: pageSize) }
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
-            Text("选择要关联的摘录").font(.headline); TextField("查找摘录或书名",text:$query)
+            RecordHeading("选择要关联的摘录"); TextField("查找摘录或书名",text:$query)
             List(Array(records.dropFirst(pagination.range.lowerBound).prefix(pagination.size))) { record in
-                HStack { VStack(alignment:.leading) { Text(record.displayTitle).lineLimit(2); Text(record.citations.map(\.display).joined(separator:" · ")).font(.caption).lineLimit(1) }; Spacer(); Button("关联") { choose(record); dismiss() } }
+                HStack { VStack(alignment:.leading) { Text(record.displayTitle).font(ShelfInk.book).lineLimit(2); Text(record.citations.map(\.display).joined(separator:" · ")).font(.caption).lineLimit(1) }; Spacer(); Button("关联") { choose(record); dismiss() } }
             }
-            ReadingPageControls(pagination: pagination, page: $page, size: $pageSize)
+            ReadingPageControls(pagination: pagination, page: $page, size: $pageSize).controlSize(.small)
             Button("关闭") { dismiss() }
         }.padding(18).adaptiveSheet(width:700,height:520,minimumWidth:360).onChange(of:query) { _,_ in page = 0 }
         .onChange(of:pageSize) { _,_ in page = 0 }.onChange(of:records.count) { _,_ in page = pagination.index }

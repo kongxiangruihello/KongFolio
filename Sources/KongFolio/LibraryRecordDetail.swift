@@ -41,7 +41,7 @@ struct LibraryRecordDetail: View {
                     }.buttonStyle(.borderless)
                 }.id("focus-writing-header")
                 if !focusedWriting {
-                StableTextField("记录标题（可留空）",text:binding(\.title),fontSize:20)
+                StableTextField("记录标题（可留空）",text:binding(\.title),fontSize:inReadingSidebar ? 16 : 20)
                 if current.kind == .note { noteSourceControls }
                 ReadingRecordMetadataView(record:current)
                 if sourceNavigator.busy {
@@ -52,7 +52,7 @@ struct LibraryRecordDetail: View {
                     }
                 }
                 ReadingRecordExtrasView053(store:store,journal:journal,item:.record(current))
-                HStack {
+                PanelRow(spacing:6) {
                     Text(current.kind.rawValue).font(.system(size:13,weight:.medium)).foregroundStyle(.secondary)
                     Spacer()
                     if let citation = current.citations053.first {
@@ -86,20 +86,20 @@ struct LibraryRecordDetail: View {
                 if current.excerptSegments != nil {
                     segmentedExcerpt.id("quote:"+record.id.uuidString)
                 } else if current.kind != .note && current.pdfOrigin == nil {
-                    HStack { Text("摘录原文").font(.caption); Spacer(); Button("原文与校订对照…") { showQuoteCorrection = true }; Button(editQuote ? "完成文字校正" : "校正摘录文字") { editQuote.toggle() } }
+                    QuoteActions(editing:$editQuote,comparing:$showQuoteCorrection)
                     if editQuote { LibraryWritingEditor(text:binding(\.quote),label:"摘录校订文字",identity:"quote:"+record.id.uuidString).id("quote:"+record.id.uuidString).frame(height:300) }
-                    else if current.quote.count>400 { DisclosureGroup("展开原文（\(current.quote.count) 字）") { Text(current.quote).textSelection(.enabled) } }
-                    else if !current.quote.isEmpty { Text(current.quote).textSelection(.enabled) }
+                    else if current.quote.count>400 { DisclosureGroup("展开原文（\(current.quote.count) 字）") { RecordQuote(current.quote) } }
+                    else if !current.quote.isEmpty { RecordQuote(current.quote) }
                 }
                 if let origin = current.pdfOrigin {
                     if !origin.contents.isEmpty { Text(origin.contents).textSelection(.enabled).id("comment:"+record.id.uuidString) }
                     if !current.quote.isEmpty,current.quote != origin.contents {
-                        Text(current.quote).font(.system(size:16)).textSelection(.enabled).id("quote:"+record.id.uuidString)
+                        RecordQuote(current.quote).id("quote:"+record.id.uuidString)
                     }
                 }
                 if current.kind == .note && !current.quote.isEmpty {
                     DisclosureGroup("关联原文",isExpanded:$showLinkedQuote) {
-                        Text(current.quote).font(.system(size:16)).textSelection(.enabled)
+                        RecordQuote(current.quote)
                     }.id("quote:"+record.id.uuidString)
                 }
                 if let image = current.imageAsset, imageOCR.text.isEmpty { ReadingRecordImage(url:journal.assetURL(image),pending:journal.pendingImage(image)).frame(maxHeight:220) }
@@ -117,7 +117,7 @@ struct LibraryRecordDetail: View {
                         store.pinnedReadingID = store.pinnedReadingID == record.id ? nil : record.id
                     }.buttonStyle(.borderless)
                 }
-                Text(current.kind == .note || current.pdfOrigin != nil ? "我的笔记" : "我的理解与评论").font(.caption)
+                RecordHeading(current.kind == .note || current.pdfOrigin != nil ? "我的笔记" : "我的理解与评论")
                 LibraryWritingEditor(text:binding(\.note),label:"阅读笔记正文",identity:"note:"+record.id.uuidString,
                     onEscape:store.quickExcerptNoteID == record.id ? { store.returnFromExcerptNote(record.id) } : nil,
                     continuesQuotes:current.kind == .note).id("note:"+record.id.uuidString).frame(height:focusedWriting ? max(380,viewport.size.height-72) : 380)
@@ -133,7 +133,7 @@ struct LibraryRecordDetail: View {
                     VStack(alignment:.leading) {
                         ReadingCitationEditor(journal:journal,record:record.id,index:index).disabled(current.pdfOrigin != nil)
                         Text(current.wholeBook ? "《"+citation.title+"》 · 整本书" : citation.display).font(.caption).textSelection(.enabled)
-                        HStack {
+                        PanelRow(spacing:6) {
                             Button("原文上下文…") { contextSource = ReadingContextRequest(source:citation.source) }
                             Button("返回原文") { sourceNavigator.open(citation,record:current,store:store) }.disabled(sourceNavigator.busy)
                             Button("核对出处…") { sourceNavigator.open(citation,record:current,store:store,reviewOnly:true) }.disabled(sourceNavigator.busy)
@@ -148,7 +148,7 @@ struct LibraryRecordDetail: View {
                     Button("导出这条记录") { store.exportCheckedReadingRecords(only:record.id) }
                 }.disabled(journal.draftRecord?.id == record.id || !current.hasContent)
                 }
-            }.padding(.horizontal,12).padding(.top,topPadding).padding(.bottom,8)
+            }.padding(.horizontal,inReadingSidebar ? 2 : 12).padding(.top,topPadding).padding(.bottom,8)
 
         }.task(id:writingFocusRequest) {
             guard focusedWriting else { return }

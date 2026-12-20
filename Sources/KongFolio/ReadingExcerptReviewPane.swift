@@ -55,11 +55,11 @@ struct ReadingExcerptReviewPane: View {
                 List(Array(records[pagination.range])) { record in
                     Button { open(record) } label:{
                         VStack(alignment:.leading,spacing:3) {
-                            Text(record.displayTitle).lineLimit(2)
+                            Text(record.displayTitle).font(ShelfInk.book).lineLimit(2)
                             Text(citation(for:record)?.display ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).listRowBackground(record.id == selection ? Color.accentColor.opacity(0.13) : Color.clear)
-                }
+                }.scrollContentBackground(.hidden)
                 HStack {
                     Button("上一页") { page -= 1 }.disabled(pagination.index == 0)
                     Spacer()
@@ -81,9 +81,7 @@ struct ReadingExcerptReviewPane: View {
 
     private func header(_ count:Int) -> some View {
         VStack(alignment:.leading,spacing:6) {
-            HStack {
-                Text("摘录核对 · \(count) 条").font(.headline)
-                Spacer()
+            RecordMasthead(seal:"摘",title:"摘录核对 · \(count) 条") {
                 Button("返回摘录",action:close)
             }
             if !deferred.isEmpty || lastJudgment != nil {

@@ -9,6 +9,7 @@ struct LibraryWritingEditor: View {
     var continuesQuotes = false
     var onParagraph:((WritingEdit.ParagraphAction, NSRange) -> Bool)? = nil
     @StateObject private var session = WritingSession()
+    @Environment(\.isReadingDesk) private var desk
     @State private var display = LibraryWritingPreferences.load()
     @State private var showDisplay = false
     var body:some View {
@@ -16,7 +17,8 @@ struct LibraryWritingEditor: View {
             HStack(alignment:.top) {
                 LibraryWritingToolbar(session:session)
                 Button { showDisplay = true } label:{AppIcon("textformat.size")}.buttonStyle(.borderless).help("正文字号、行距与行宽").accessibilityLabel("正文显示设置")
-            }.padding(.horizontal,10).padding(.top,6)
+            }.padding(.horizontal,10).padding(.top,6).padding(.bottom,3)
+                .background(desk ? Color.accentColor.opacity(0.055) : Color.clear)
             StableTextEditor(text:$text,label:label,identity:identity,session:session,markdown:true,onFocus:onFocus,display:display,onEscape:onEscape,continuesQuotes:continuesQuotes).frame(minHeight:220)
             HStack {
                 WritingCharacterCount(session:session)
@@ -27,7 +29,7 @@ struct LibraryWritingEditor: View {
                     .help("重做本次编辑（⇧⌘Z）").accessibilityLabel("重做正文编辑")
             }.buttonStyle(.borderless).font(.system(size:12)).foregroundStyle(.secondary).padding(.horizontal,12).padding(.bottom,8)
         }.background(Color(nsColor:.textBackgroundColor),in:RoundedRectangle(cornerRadius:10))
-        .overlay { RoundedRectangle(cornerRadius:10).stroke(.quaternary) }
+        .overlay { RoundedRectangle(cornerRadius:10).stroke(desk ? Color.accentColor.opacity(0.24) : Color.primary.opacity(0.1)).allowsHitTesting(false) }
         .onAppear { session.analyze(text);session.paragraphHandler = onParagraph }.onChange(of:text) { _,value in session.analyze(value) }
         .sheet(isPresented:$showDisplay) { ReadingWritingDisplaySheet(options:$display) }
     }

@@ -28,13 +28,13 @@ struct ReadingBrowserLayout<Browser:View,Editor:View>:View {
     }
     private var browserArea: some View {
         browser()
-            .padding(desk ? 10 : 0)
-            .background(desk ? Color.accentColor.opacity(0.042) : Color.clear,
+            .padding(desk && !compact ? 10 : 0)
+            .background(desk && !compact ? Color.accentColor.opacity(0.042) : Color.clear,
                         in:RoundedRectangle(cornerRadius:8))
     }
 
     @ViewBuilder private var editorArea:some View {
-        if hasEditor { VStack(alignment:.leading,spacing:8) { editor() }.padding(.leading,8) }
+        if hasEditor { VStack(alignment:.leading,spacing:8) { editor() }.padding(.leading,compact ? 0 : 8) }
         else if desk { DeskPlaceholder() }
         else {
             AppEmptyState("选择一条记录开始编辑",appIcon:"square.and.pencil",description:Text("在左侧查找摘录、标注、评论和笔记，或点“新增”开始记录。"))

@@ -42,7 +42,7 @@ struct ReadingExcerptSegmentsView: View {
                         set:{ value in journal.editRecord(record.id) { $0.reviseExcerptSegment(segment.id,text:value) } }
                     ),label:"第 \(index+1) 段摘录",identity:identity)
                     .frame(height:160).border(.quaternary)
-                } else { Text(segment.text).textSelection(.enabled) }
+                } else { RecordQuote(segment.text) }
                 if let original = segment.originalText,original != segment.text {
                     if focusedIdentity == originalIdentity {
                         Text("校订前原文").font(.caption).foregroundStyle(.secondary)
@@ -61,7 +61,7 @@ struct ReadingExcerptSegmentsView: View {
                     }
                 }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(8).id(identity)
-                .background(.quaternary.opacity(0.4),in:RoundedRectangle(cornerRadius:6))
+                .background(Color.accentColor.opacity(0.035),in:RoundedRectangle(cornerRadius:6))
         }.sheet(item:$comparing) { segment in
             ReadingQuoteCorrectionView(journal:journal,record:record,segmentID:segment.id)
         }
