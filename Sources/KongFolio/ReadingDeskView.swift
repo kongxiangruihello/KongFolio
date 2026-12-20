@@ -663,7 +663,7 @@ struct ReadingRecordPicker: View {
         VStack(alignment:.leading,spacing:10) {
             Text("选择要关联的摘录").font(.headline); TextField("查找摘录或书名",text:$query)
             List(Array(records.dropFirst(pagination.range.lowerBound).prefix(pagination.size))) { record in
-                HStack { VStack(alignment:.leading) { Text(record.displayTitle).font(desk ? ShelfInk.book : .body).lineLimit(2); Text(record.citations.map(\.display).joined(separator:" · ")).font(.caption).lineLimit(1) }; Spacer(); Button("关联") { choose(record); dismiss() } }
+                HStack { VStack(alignment:.leading) { Text(record.displayTitle).lineLimit(2); Text(record.citations.map(\.display).joined(separator:" · ")).font(.caption).lineLimit(1) }; Spacer(); Button("关联") { choose(record); dismiss() } }
             }
             ReadingPageControls(pagination: pagination, page: $page, size: $pageSize)
             Button("关闭") { dismiss() }
