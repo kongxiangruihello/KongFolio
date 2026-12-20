@@ -10,7 +10,17 @@ STAGING="$(mktemp -d "${TMPDIR:-/tmp}/kongfolio-dmg.XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 ditto --norsrc --noextattr "$APP" "$STAGING/KongFolio.app"
 ln -s /Applications "$STAGING/Applications"
-hdiutil create -volname "KongFolio $VERSION" -srcfolder "$STAGING" -format UDZO -ov "$OUTPUT"
+for attempt in 1 2 3; do
+    if result="$(hdiutil create -volname "KongFolio $VERSION" -srcfolder "$STAGING" -format UDZO -ov "$OUTPUT" 2>&1)"; then
+        printf '%s\n' "$result"
+        break
+    else
+        status=$?
+        printf '%s\n' "$result" >&2
+        if [[ "$result" != *"Resource busy"* || "$attempt" == 3 ]]; then exit "$status"; fi
+        sleep "$((attempt * 5))"
+    fi
+done
 hdiutil verify "$OUTPUT"
 shasum -a 256 "$OUTPUT" > "$OUTPUT.sha256"
 printf 'Created and verified: %s\n' "$OUTPUT"

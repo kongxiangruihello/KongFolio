@@ -46,6 +46,7 @@ jobs:
           set -o pipefail
           mkdir -p ci-logs
           export KF_SCAN_DIR="$RUNNER_TEMP/kf-scans"
+          export KF_HOME_PREVIEW="$PWD/ci-logs"
           python3 scripts/reader-scans.py "$KF_SCAN_DIR"
           # Compare the previous isolated parser on this runner with identical synthetic inputs.
           previous=ce29372151699bb510af974e5d59de0d1ee5a3e1
@@ -95,7 +96,7 @@ jobs:
         if: always()
         run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
 
-  release-v0661:
+  release-v0662:
     needs: macos
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
@@ -104,12 +105,12 @@ jobs:
       contents: write
       actions: read
     concurrency:
-      group: release-v0.66.1
+      group: release-v0.66.2
       cancel-in-progress: false
     env:
-      TAG: v0.66.1
-      VERSION: 0.66.1
-      BUILD_NUMBER: 164
+      TAG: v0.66.2
+      VERSION: 0.66.2
+      BUILD_NUMBER: 165
     steps:
       - uses: actions/checkout@v4
       - name: Check release version and tag
@@ -176,6 +177,7 @@ jobs:
           shasum -a 256 -c SHA256SUMS
           cat SHA256SUMS
           cat ReaderPerformance.json
+          gh release view v0.66.1 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.66.0 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.65.1 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
           gh release view v0.65.0 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'

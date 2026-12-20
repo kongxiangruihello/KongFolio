@@ -89,7 +89,9 @@ struct FunctionToolbar: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(height: 44)
-        .background(.bar)
+        .background(ShelfInk.paper(colorScheme))
+        .environment(\.toolbarIconTone,ShelfInk.jade(colorScheme))
+        .overlay(alignment:.bottom) { Rectangle().fill(ShelfInk.jade(colorScheme).opacity(0.16)).frame(height:1) }
         .alert("无法打开收藏", isPresented: Binding(get: { favoriteError != nil }, set: { if !$0 { favoriteError = nil } })) {
             Button("好", role: .cancel) { }
         } message: { Text(favoriteError ?? "") }

@@ -9,6 +9,11 @@ enum HomeWorkspaceLayout {
         return Int(min(4, max(1, slots))) - 1
     }
 
+    static func position(last: Int, pages: Int) -> Double? {
+        guard last >= 0, last < pages else { return nil }
+        return Double(last + 1) / Double(pages)
+    }
+
     static let maximumWidth: CGFloat = 980
 
     static func isCompact(width: CGFloat) -> Bool { width < 520 }
@@ -32,6 +37,8 @@ struct HomeReadingView: View {
     @StateObject private var sourceNavigator = ReadingSourceNavigator()
     @Environment(\.colorScheme) private var colorScheme
 
+    private var ink: Color { ShelfInk.jade(colorScheme) }
+
     init(store: WorkspaceStore,journal: ReadingJournal,workspace: Workspace) {
         self.store = store
         self.journal = journal
@@ -49,20 +56,17 @@ struct HomeReadingView: View {
                 VStack(alignment: .leading, spacing: compact ? 18 : 24) {
                     header(wide: wide)
                     dashboard(wide: wide, compact: compact)
-                    if lastRead == nil {
-                        Label("将 PDF、图片或文本文件拖入窗口即可打开", appIcon: "arrow.down.to.line")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
                 .padding(.horizontal, HomeWorkspaceLayout.horizontalInset(compact: compact))
-                .padding(.top, compact ? 22 : 38)
+                .padding(.top, compact ? 16 : 24)
                 .padding(.bottom, 32)
                 .frame(maxWidth: HomeWorkspaceLayout.maximumWidth)
                 .frame(maxWidth: .infinity, alignment: .top)
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(ShelfInk.paper(colorScheme))
+        .tint(ink)
+        .environment(\.toolbarIconTone, ink)
         .modifier(ReadingSourceSheetPresenter(navigator:sourceNavigator,store:store))
         .task(id:historyRevision) {
             lastSearch = HomeReadingSearch.load(store.readingDefaults)
@@ -86,16 +90,24 @@ struct HomeReadingView: View {
     }
 
     private func header(wide: Bool) -> some View {
-        let title = Text("阅读工作台")
-            .font(.system(size: wide ? 32 : 27, weight: .semibold))
-            .accessibilityAddTraits(.isHeader)
+        let title = HStack(spacing: 12) {
+            Text("阅").font(ShelfInk.title).foregroundStyle(.white)
+                .frame(width: 34, height: 36)
+                .background(ShelfInk.seal, in: RoundedRectangle(cornerRadius: 4))
+                .overlay { RoundedRectangle(cornerRadius: 3).inset(by: 2).stroke(.white.opacity(0.78)) }
+                .accessibilityHidden(true)
+            Text("阅读工作台").font(.custom("STSongti-SC-Bold",size:wide ? 27 : 23))
+                .tracking(1).accessibilityAddTraits(.isHeader)
+        }.fixedSize()
         return Group {
             if wide {
-                HStack(spacing: 16) { title; Spacer(); shortcuts }
+                HStack(spacing: 12) { title; Spacer(minLength: 0); shortcuts }
             } else {
-                VStack(alignment: .leading, spacing: 14) { title; shortcuts }
+                VStack(alignment: .leading, spacing: 12) { title; shortcuts }
             }
-        }
+        }.frame(maxWidth: .infinity,alignment: .leading)
+            .padding(.bottom,14)
+            .overlay(alignment:.bottom) { Rectangle().fill(ink.opacity(0.22)).frame(height:1) }
     }
 
     private var shortcuts: some View {
@@ -115,7 +127,7 @@ struct HomeReadingView: View {
         }.buttonStyle(HomeWorkspaceButtonStyle(.quiet))
         Button { workspace.open() } label: {
             Label("打开文件", appIcon: "folder")
-        }.buttonStyle(HomeWorkspaceButtonStyle(lastRead == nil ? .accent : .quiet))
+        }.buttonStyle(HomeWorkspaceButtonStyle(.accent))
     }
 
     @ViewBuilder private func dashboard(wide: Bool, compact: Bool) -> some View {
@@ -126,10 +138,16 @@ struct HomeReadingView: View {
         let hasWork = note != nil || separateBatch?.next != nil || !store.startupEntries.isEmpty
 
         if let item = lastRead { resumeCard(item, batch: combined ? batch : nil, wide: wide, compact: compact) }
+        else { welcomeCard(compact:compact) }
         if wide && hasWork {
             HStack(alignment: .top, spacing: 22) {
                 workColumn(note: note, batch: separateBatch).frame(maxWidth: .infinity)
                 utilityColumn.frame(width: 256)
+            }
+        } else if wide, let search = lastSearch {
+            VStack(alignment:.leading,spacing:10) {
+                sectionTitle("快速访问")
+                HStack(alignment:.top,spacing:22) { searchCard(search); foldersCard }
             }
         } else {
             if hasWork { workColumn(note: note, batch: separateBatch) }
@@ -152,7 +170,7 @@ struct HomeReadingView: View {
             if let batch, let next = batch.next { batchCard(batch, next: next) }
             if !store.startupEntries.isEmpty {
                 panel {
-                    entryHeading("上次标签页", symbol: "clock.arrow.circlepath", tint: .secondary)
+                    entryHeading("上次标签页", symbol: "clock.arrow.circlepath")
                     Text("有 \(store.startupEntries.count) 份文献可恢复")
                         .font(.callout).foregroundStyle(.secondary)
                     Button("查看上次标签页") { store.showStartupReview = true }
@@ -171,21 +189,16 @@ struct HomeReadingView: View {
     }
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.system(size: 16, weight: .semibold))
-            .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 12) {
+            Text(title).font(.custom("STSongti-SC-Bold",size:18)).tracking(1)
+                .accessibilityAddTraits(.isHeader)
+            Rectangle().fill(ink.opacity(0.2)).frame(height:1)
+        }.foregroundStyle(ink)
     }
 
-    private func entryHeading(_ title: String, symbol: String, tint: Color) -> some View {
-        Label {
-            Text(title)
-        } icon: {
-            AppIcon(symbol)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: 26, height: 26)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
-                .accessibilityHidden(true)
-        }.font(.system(size: 13, weight: .semibold))
+    private func entryHeading(_ title: String, symbol: String) -> some View {
+        Label(title,systemImage:symbol)
+            .font(.system(size:13,weight:.medium)).foregroundStyle(ink)
     }
 
     private func panel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -193,12 +206,12 @@ struct HomeReadingView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background {
-                RoundedRectangle(cornerRadius: 13)
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.055 : 0.025))
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(Color.white.opacity(colorScheme == .dark ? 0.035 : 0.47))
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 13)
-                    .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.13 : 0.08))
+                RoundedRectangle(cornerRadius: 7)
+                    .strokeBorder(ink.opacity(0.16))
                     .allowsHitTesting(false)
             }
     }
@@ -206,8 +219,8 @@ struct HomeReadingView: View {
     private func noteCard(_ note: ReadingLibraryItem) -> some View {
         let source = note.homeSource
         return panel {
-            entryHeading("最近编辑的笔记", symbol: "square.and.pencil", tint: .purple)
-            Text(note.homeNoteTitle).font(.system(size: 15, weight: .semibold))
+            entryHeading("最近编辑的笔记", symbol: "square.and.pencil")
+            Text(note.homeNoteTitle).font(ShelfInk.book)
                 .lineLimit(2).help(note.homeNoteTitle)
             let reference = source?.1.display ?? "独立笔记"
             Text(reference).font(.caption).foregroundStyle(.secondary).lineLimit(2).help(reference)
@@ -231,12 +244,12 @@ struct HomeReadingView: View {
 
     private func batchCard(_ batch: ReadingOpenBatch, next: ReadingOpenBatch.Entry) -> some View {
         panel {
-            entryHeading("继续批阅", symbol: "list.bullet.rectangle", tint: .teal)
-            Text(HomeReadingDisplay.documentTitle(next.title)).font(.system(size: 15, weight: .semibold))
+            entryHeading("继续批阅", symbol: "list.bullet.rectangle")
+            Text(HomeReadingDisplay.documentTitle(next.title)).font(ShelfInk.book)
                 .lineLimit(2).help(next.title)
             Text(batchSummary(batch)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
             ProgressView(value: Double(batch.finishedCount), total: Double(max(1, batch.entries.count)))
-                .tint(.teal).accessibilityLabel("批阅进度")
+                .tint(ink).accessibilityLabel("批阅进度")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { batchActions(batch, next: next) }.fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: 6) { batchActions(batch, next: next) }
@@ -255,7 +268,7 @@ struct HomeReadingView: View {
                 Text(search.title + (search.pdfMatch.map { " · 第 \($0.index + 1) 处" } ?? ""))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     .padding(.top, 4)
-            } label: { entryHeading("上次搜索", symbol: "magnifyingglass", tint: Brand.accent) }
+            } label: { entryHeading("上次搜索", symbol: "magnifyingglass") }
             Text(search.query).font(.callout.weight(.medium)).lineLimit(2).help(search.query)
             Button("恢复搜索") {
                 resolving = true
@@ -285,7 +298,7 @@ struct HomeReadingView: View {
                     }.padding(.top, 4)
                 }
             } label: {
-                entryHeading("常用文件夹", symbol: "folder", tint: .orange)
+                entryHeading("常用文件夹", symbol: "folder")
             }
             if !foldersExpanded, !store.homePinnedFolders.isEmpty {
                 Text(store.homePinnedFolders.map(\.title).joined(separator: " · "))
@@ -322,56 +335,90 @@ struct HomeReadingView: View {
         }
     }
 
+    private func readingSurface<Content:View>(compact:Bool,@ViewBuilder content:()->Content) -> some View {
+        content()
+            .padding(compact ? 16 : 22)
+            .frame(maxWidth:.infinity,minHeight:compact ? 126 : 160,alignment:.leading)
+            .background(alignment:.bottomTrailing) {
+                ShelfLandscape()
+                    .frame(maxWidth:compact ? 172 : 350,maxHeight:compact ? 78 : 126)
+                    .opacity(0.68)
+            }
+            .background(ink.opacity(colorScheme == .dark ? 0.085 : 0.058))
+            .clipShape(RoundedRectangle(cornerRadius:8))
+            .overlay(alignment:.leading) {
+                Capsule().fill(ink.opacity(0.8)).frame(width:3).padding(.vertical,9)
+                    .allowsHitTesting(false)
+            }
+    }
+
+    private func welcomeCard(compact:Bool) -> some View {
+        readingSurface(compact:compact) {
+            Button { workspace.open() } label: {
+                VStack(alignment:.leading,spacing:10) {
+                    Image(systemName:"book").font(.system(size:26,weight:.light)).foregroundStyle(ink)
+                    Text("打开文献").font(ShelfInk.title)
+                    Text("点击选择文件，或将 PDF、图片或文本文件拖入窗口。")
+                        .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private func positionBar(_ progress:ReadingProgress) -> some View {
+        if let fraction = HomeWorkspaceLayout.position(last:progress.last,pages:progress.pages) {
+            HStack(spacing:10) {
+                ProgressView(value:fraction).progressViewStyle(.linear).tint(ink)
+                Text(fraction,format:.percent.precision(.fractionLength(0)))
+                    .font(.caption.monospacedDigit()).foregroundStyle(ink)
+            }.frame(maxWidth:310).accessibilityElement(children:.ignore)
+                .accessibilityLabel("上次阅读位置")
+                .accessibilityValue(Text(fraction,format:.percent.precision(.fractionLength(0))))
+        }
+    }
+
     private func resumeCard(_ item: ReadingProgress.HistoryItem, batch: ReadingOpenBatch?, wide: Bool, compact: Bool) -> some View {
         let pageLabel = store.research.label(path: item.path, page: item.progress.last) ?? item.progress.pageLabel
         let phase = preparation.path.map(ReadingBookIdentity.key) == ReadingBookIdentity.key(item.path) ? preparation.phase : nil
         let title = HomeReadingDisplay.documentTitle(store.library.book(path: item.path)?.title ?? item.title)
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 16) {
-                if !compact {
-                    LibraryCover(path: item.path)
-                        .frame(width: 72, height: 96)
-                        .background(Color.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
-                        .accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 7) {
-                    Label("继续阅读", appIcon: "book")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.76, green: 0.86, blue: 1))
-                        .accessibilityAddTraits(.isHeader)
-                    Text(title).font(.system(size: compact ? 20 : 25, weight: .semibold))
-                        .foregroundStyle(.white).lineLimit(3).help(item.title)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(HomeReadingDisplay.pagePosition(item.progress, printedLabel: pageLabel))
-                        if let batch { Text(batchSummary(batch)) }
+        return readingSurface(compact:compact) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 16) {
+                    if !compact {
+                        LibraryCover(path: item.path)
+                            .frame(width: 80, height: 110)
+                            .shadow(color:.black.opacity(0.14),radius:4,y:2)
+                            .accessibilityHidden(true)
                     }
-                    .font(.callout).foregroundStyle(Color.white.opacity(0.82))
-                    .monospacedDigit()
+                    VStack(alignment: .leading, spacing: 7) {
+                        Label("继续阅读", appIcon: "book")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(ink)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(title).font(.custom("STSongti-SC-Bold",size:compact ? 19 : 23))
+                            .foregroundStyle(.primary).lineLimit(3).help(item.title)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(HomeReadingDisplay.pagePosition(item.progress, printedLabel: pageLabel))
+                            if let batch { Text(batchSummary(batch)) }
+                        }
+                        .font(.callout).foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        positionBar(item.progress)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if wide {
+                        resumeActions(item, batch: batch, phase: phase).fixedSize(horizontal: true, vertical: false)
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if wide {
-                    resumeActions(item, batch: batch, phase: phase).fixedSize(horizontal: true, vertical: false)
+                if let status = resumeStatus(phase) {
+                    HStack(spacing: 7) {
+                        if phase?.inProgress == true { ProgressView().controlSize(.small) }
+                        Text(status).font(.caption).foregroundStyle(.primary)
+                    }.accessibilityElement(children: .combine)
                 }
+                if !wide { resumeActions(item, batch: batch, phase: phase) }
             }
-            if let status = resumeStatus(phase) {
-                HStack(spacing: 7) {
-                    if phase?.inProgress == true { ProgressView().controlSize(.small) }
-                    Text(status).font(.caption).foregroundStyle(.white)
-                }.accessibilityElement(children: .combine)
-            }
-            if !wide { resumeActions(item, batch: batch, phase: phase) }
         }
-        .padding(compact ? 18 : 22)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 16)
-                .fill(LinearGradient(colors: [
-                    Color(red: 0.08, green: 0.15, blue: 0.26),
-                    Color(red: 0.12, green: 0.25, blue: 0.44)
-                ], startPoint: .topLeading, endPoint: .bottomTrailing))
-        }
-        .environment(\.colorScheme, .dark)
     }
 
     private func resumeActions(_ item: ReadingProgress.HistoryItem, batch: ReadingOpenBatch?, phase: HomeReadingPreparation.Phase?) -> some View {
@@ -393,9 +440,9 @@ struct HomeReadingView: View {
                 if let batch { Button("查看本批") { showBatch(batch) } }
                 Button("重新定位原文件…") { chooseReplacement(item) }
             } label: {
-                AppIcon("ellipsis", tone: AppIcon.onAccent)
+                AppIcon("ellipsis")
                     .frame(width: 30, height: 28)
-                    .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                    .background(ink.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("续读操作").accessibilityLabel("续读操作")
@@ -488,11 +535,13 @@ private struct HomeWorkspaceButtonStyle: ButtonStyle {
     init(_ role: Role) { self.role = role }
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         let active = isEnabled && (configuration.isPressed || hovering)
         configuration.label
+            .environment(\.toolbarIconTone, foreground)
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(foreground)
             .padding(.horizontal, 11)
@@ -510,19 +559,17 @@ private struct HomeWorkspaceButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         switch role {
-        case .quiet: return .primary
-        case .soft: return .primary
-        case .accent: return .white
-        case .hero: return Color(red: 0.08, green: 0.15, blue: 0.26)
+        case .quiet, .soft: return ShelfInk.jade(scheme)
+        case .accent, .hero: return ShelfInk.paper(scheme)
         }
     }
 
     private func background(_ active: Bool) -> Color {
+        let ink = ShelfInk.jade(scheme)
         switch role {
-        case .quiet: return Color.primary.opacity(active ? 0.08 : 0.025)
-        case .soft: return Brand.accent.opacity(active ? 0.22 : 0.12)
-        case .accent: return Color(red: 0.14, green: 0.33, blue: active ? 0.66 : 0.76)
-        case .hero: return .white.opacity(active ? 0.86 : 1)
+        case .quiet: return ink.opacity(active ? 0.1 : 0.01)
+        case .soft: return ink.opacity(active ? 0.18 : 0.09)
+        case .accent, .hero: return ink.opacity(active ? 0.84 : 1)
         }
     }
 }
