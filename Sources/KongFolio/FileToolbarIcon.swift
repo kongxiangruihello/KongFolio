@@ -29,7 +29,8 @@ private struct CustomFileToolbarIcon: View {
                 .renderingMode(tone == nil ? .original : .template)
                 .foregroundStyle(tone ?? .primary)
         } else {
-            let image = tone == nil ? PDFPageExtractionIcon.image :
+            let monochrome = tone == Brand.accent || tone == ShelfInk.jade(scheme)
+            let image = !monochrome ? PDFPageExtractionIcon.image :
                 (scheme == .dark ? PDFPageExtractionIcon.lightGraphite : PDFPageExtractionIcon.darkGraphite)
             Image(nsImage: image).renderingMode(.original)
         }
@@ -77,7 +78,7 @@ private enum PDFPageExtractionIcon {
 
     private static func graphite(inDarkMode: Bool) -> NSImage {
         let ink = PDFToolbarPalette.graphiteColor(inDarkMode: inDarkMode)
-        let paper = inDarkMode ? NSColor(white: 0.16, alpha: 1) : .white
+        let paper = FolioAppearance.sheet(inDarkMode)
         return makeImage(outline: ink, accent: ink, paper: paper, badgeFill: ink, badgeText: paper)
     }
 
