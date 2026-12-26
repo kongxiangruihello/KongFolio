@@ -7,7 +7,7 @@ struct HistorySettingsView: View {
     @State private var message = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("历史版本与备份空间").font(.headline)
+            FolioTitle("史","历史版本与备份空间")
             Stepper("每个文件最多 \(policy.maximumEntries) 个版本", value: $policy.maximumEntries, in: 2...100)
             Picker("每个文件容量", selection: $policy.perFileMB) { ForEach([16, 64, 128, 256, 512, 1024, 2048, 4096], id: \.self) { Text("\($0) MB").tag($0) } }
             Picker("全部历史容量", selection: $policy.totalMB) { ForEach([256, 512, 1024, 2048, 4096, 8192, 16384], id: \.self) { Text("\($0) MB").tag($0) } }

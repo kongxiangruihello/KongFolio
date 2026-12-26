@@ -14,7 +14,7 @@ struct FolderSearchView: View {
     private var paths: [String] { Array(Set(model.visibleResults.map { $0.url.path })).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("跨文件全文搜索").font(.title2.bold())
+            FolioTitle("检","跨文件全文搜索")
             searchControls
             filterControls
             PanelRow {
@@ -99,7 +99,7 @@ struct FolderSearchView: View {
         VStack(alignment: .leading, spacing: 4) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(result.url.lastPathComponent).font(.headline)
-                Text(result.category).font(.caption).foregroundStyle(.blue)
+                Text(result.category).font(.caption).foregroundStyle(Brand.accent)
                 Text((result.textLine.map { "第 \($0) 行" } ?? "第 \(result.hit.page + 1) 页") + ((store.research.label(path:result.url.path,page:result.hit.page) ?? result.hit.label).map { " · 印刷页码 \($0)" } ?? "")).font(.caption).foregroundStyle(.secondary)
             }
             Text(SearchResultHighlight.text(result.hit.snippet,query:result.query))

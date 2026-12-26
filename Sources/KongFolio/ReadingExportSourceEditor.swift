@@ -112,7 +112,7 @@ struct ReadingExportSourceEditor: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("修正出处").font(.title2.bold())
+            Text("修正出处").font(FolioAppearance.panelTitle)
             StableTextField("书名",text:$draft.title)
             StableTextField("作者",text:$draft.author)
             StableTextField("版本／卷次",text:Binding(get:{draft.edition ?? ""},set:{draft.edition=$0.isEmpty ? nil : $0}))

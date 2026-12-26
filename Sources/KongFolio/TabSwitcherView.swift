@@ -14,7 +14,7 @@ struct TabSwitcherView: View {
         VStack(spacing: 0) {
             TextField("输入文件名的一部分，回车切换", text: $query)
                 .textFieldStyle(.plain)
-                .font(.title3)
+                .font(ShelfInk.book)
                 .padding(14)
                 .focused($focused)
                 .onSubmit(choose)

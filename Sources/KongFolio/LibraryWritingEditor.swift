@@ -39,7 +39,7 @@ struct ReadingWritingDisplaySheet:View {
     @Environment(\.dismiss) private var dismiss
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
-            Text("正文显示").font(.title2.bold())
+            Text("正文显示").font(FolioAppearance.panelTitle)
             Text("只调整阅读和编辑时的显示，不改变笔记内容或导出版式。").foregroundStyle(.secondary)
             HStack { Text("字号");Slider(value:$options.size,in:14...30,step:1);Text("\(Int(options.size))") }
             HStack { Text("行距");Slider(value:$options.lineHeight,in:1.2...2,step:0.1);Text(String(format:"%.1f",options.lineHeight)) }

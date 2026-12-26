@@ -6,7 +6,7 @@ struct OutlineCandidatesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("找到的卷、章标题").font(.title2.bold())
+            Text("找到的卷、章标题").font(FolioAppearance.panelTitle)
             if workspace.outlineCandidates.isEmpty {
                 Text(workspace.outlineCandidatesHadText ? "没有在页首找到“卷之一”“第二章”“序”“凡例”这类标题。" : "这些页面没有文字。请先运行 OCR（竖排书请选“竖排”）。")
                     .foregroundStyle(.secondary)

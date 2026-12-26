@@ -182,13 +182,13 @@ struct PDFCommentOptions: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Label("评论选项", appIcon: "text.bubble").font(.headline)
+                Label("评论选项", appIcon: "text.bubble").font(ShelfInk.book)
                 Spacer()
                 SidePanelCloseButton(title: "关闭评论选项", close: close)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(.bar)
+            .folioBar()
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -213,7 +213,7 @@ struct PDFCommentOptions: View {
             .padding(12)
         }
         .frame(maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(FolioAppearance.paper)
     }
 
     private var typography: some View {

@@ -9,7 +9,7 @@ struct PDFFormSheet: View {
     @State private var message = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("填写 PDF 表单").font(.title2.bold())
+            Text("填写 PDF 表单").font(FolioAppearance.panelTitle)
             Text("填写已有的交互字段；修改后点击“应用填写”。签名字段、按钮动作和 XFA 表单暂不支持。").font(.caption).foregroundStyle(.secondary)
             Button("制作 / 套用扫描表单模板…") { workspace.showPDFForms = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { workspace.showFormTemplate = true } }
             if fields.isEmpty { Text("没有发现可填写字段。普通扫描表格可使用标注中的文字工具填写。").padding(.vertical, 24) }

@@ -16,7 +16,7 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { proxy in layout(width: proxy.size.width) }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(FolioAppearance.paper)
         .overlayPreferenceValue(AnnotationToolsAnchor.self) { anchor in
             if showsPrimaryToolbar {
                 AnchoredAnnotationTools(workspace: workspace, anchor: anchor)
@@ -122,7 +122,7 @@ struct ContentView: View {
             if !isHome, !workspace.showsPageThumbnails, workspace.pageEditing053 {
                 VStack(spacing:0) {
                     HStack {
-                        Text("PDF 页面编辑").font(.headline)
+                        Text("PDF 页面编辑").font(ShelfInk.book)
                         Spacer()
                         SidePanelCloseButton(title: "关闭左侧面板", close: closeLeftPanel)
                     }.padding(10)
@@ -132,7 +132,7 @@ struct ContentView: View {
             } else if !isHome, !workspace.showsPageThumbnails, LayoutMetrics.showsInspector(preferred:!readingMode && showInspector,width:width,boardShown:boardShown(width:width),splitShown:splitShown(width:width)) {
                 VStack(spacing:0) {
                     HStack {
-                        Text("PDF 属性与标注").font(.headline)
+                        Text("PDF 属性与标注").font(ShelfInk.book)
                         Spacer()
                         SidePanelCloseButton(title: "关闭左侧面板", close: closeLeftPanel)
                     }.padding(10)
@@ -182,11 +182,11 @@ struct ContentView: View {
 
     private func statusBar(width: CGFloat) -> some View {
         HStack {
-            Circle().fill(workspace.busy ? Color.orange : Color.green).frame(width: 6, height: 6)
+            Circle().fill(workspace.busy ? Color.orange : Brand.accent).frame(width: 6, height: 6)
             Text(workspace.pathHint ?? workspace.store?.research.warning(path:workspace.displayPath ?? "") ?? workspace.status).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
             if workspace.count > 0 && !workspace.isMakingPDF {
-                Text("\(workspace.selection + 1) / \(workspace.count) 页").lineLimit(1).fixedSize()
+                Text("\(workspace.selection + 1) / \(workspace.count) 页").monospacedDigit().foregroundStyle(Brand.accent).lineLimit(1).fixedSize()
                 if width >= 560, let label = workspace.printedPageLabel(workspace.selection) {
                     Text(label == "无印刷页码" ? label : "印刷页码 \(label)").foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -210,6 +210,7 @@ struct ContentView: View {
         .font(.caption)
         .padding(.horizontal, width >= 640 ? 16 : 10)
         .padding(.vertical, 8)
+        .background(Brand.accent.opacity(0.04))
     }
 
     @ViewBuilder private var busyOverlay: some View {
@@ -223,7 +224,7 @@ struct ContentView: View {
                 }
             }
             .padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
-            .background(Color(nsColor:.windowBackgroundColor))
+            .background(FolioAppearance.paper)
         } else { taskProgress }
     }
 
@@ -233,7 +234,7 @@ struct ContentView: View {
             if workspace.activeJob != nil || workspace.cancelAuxiliary != nil { Button("取消任务") { workspace.cancelJob() } }
         }
         .padding(28)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .background(FolioAppearance.paper, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private var comparisonSheet: some View {
@@ -441,18 +442,17 @@ struct ContentView: View {
     private var sidebar: some View {
         VStack(spacing: 8) {
             HStack {
-                Picker("导航", selection: $workspace.sidebarTab) {
-                    ForEach([SidebarTab.pages,.outline,.bookmarks]) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
+                FolioNavigation(selection:$workspace.sidebarTab)
                 Spacer(minLength: 0)
                 SidePanelCloseButton(title: "关闭左侧面板", close: closeLeftPanel)
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
+            Divider()
             if workspace.sidebarTab == .pages { pagesSidebar } else { ReadingSidebar(workspace: workspace) }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(FolioAppearance.paper)
+        .scrollContentBackground(.hidden)
         .preference(key: LeftNavigationVisibility.self, value: workspace.id)
     }
 
@@ -464,7 +464,7 @@ struct ContentView: View {
 
     private var pagesSidebar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Text("页面").font(.headline); Spacer(); Text("\(workspace.count)").foregroundStyle(.secondary) }
+            HStack { Text("页面").font(ShelfInk.book).foregroundStyle(Brand.accent); Spacer(); Text("\(workspace.count)").foregroundStyle(.secondary) }
                 .padding(.horizontal, 14).padding(.top, 16)
             Text("⌘ 多选 · ⇧ 连选 · 可拖至其他标签页").font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 14)
             ScrollViewReader { proxy in
@@ -506,7 +506,7 @@ struct ContentView: View {
             }
             .padding(12)
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(FolioAppearance.paper)
     }
 
     private func thumbnailCaption(_ index: Int) -> String {
@@ -560,7 +560,7 @@ struct ContentView: View {
             }
             .padding(18)
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(FolioAppearance.paper)
         .disabled(workspace.count == 0)
     }
 
@@ -759,7 +759,7 @@ struct ContentView: View {
     private var quickTools: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
-                Text("快捷工具").font(.title2.bold())
+                Text("快捷工具").font(FolioAppearance.panelTitle)
                 Spacer()
                 Button("关闭") { workspace.showTools = false }
             }
@@ -790,7 +790,7 @@ struct ContentView: View {
 
     private var importOrder: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("确认合并顺序").font(.title2.bold())
+            Text("确认合并顺序").font(FolioAppearance.panelTitle)
             Text("使用上下按钮排列文件；每个文件内部保持原页序。").foregroundStyle(.secondary)
             List {
                 ForEach(Array(workspace.pendingImports.enumerated()), id: \.offset) { index, url in

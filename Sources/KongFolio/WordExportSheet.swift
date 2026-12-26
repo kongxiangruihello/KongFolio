@@ -25,7 +25,7 @@ struct WordExportSheet: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("导出为 Word（.docx）").font(.title2.bold())
+            Text("导出为 Word（.docx）").font(FolioAppearance.panelTitle)
             if workspace.wordOptions.hasDraft {
                 Text(workspace.wordOptions.editedFromRevision == workspace.revision ? "修改草稿已自动保留，重新打开可继续。" : "原文已变化，草稿已保留。请先拷贝核对，再清除旧稿并更新预览。").font(.caption).foregroundStyle(.secondary)
                 PanelRow {

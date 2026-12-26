@@ -87,7 +87,7 @@ struct SplitPagePreview: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .padding(.horizontal, 9).padding(.vertical, 5)
-                    .background(.regularMaterial, in: Capsule())
+                    .background(FolioAppearance.paper, in: Capsule())
                     .padding(8)
             }
             .frame(width: width)

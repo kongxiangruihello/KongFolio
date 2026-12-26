@@ -60,7 +60,7 @@ struct ReadingSearchMatches: View {
                 Button { store.writingSearchHit = hit;store.writingSearchRequest = UUID() } label:{
                     VStack(alignment:.leading,spacing:3) {
                         Text(hit.field.rawValue).font(.caption2).foregroundStyle(.secondary)
-                        Text(SearchResultHighlight.text(hit.context,query:hit.matchedText)).font(.caption).lineLimit(2).foregroundStyle(.blue)
+                        Text(SearchResultHighlight.text(hit.context,query:hit.matchedText)).font(.caption).lineLimit(2).foregroundStyle(Brand.accent)
                     }
                 }.buttonStyle(.plain)
             }

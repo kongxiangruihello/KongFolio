@@ -14,7 +14,7 @@ struct DocumentComparisonPanel: View {
     @State private var worker: Task<Void, Never>?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("文档精细对比").font(.title2.bold())
+            Text("文档精细对比").font(FolioAppearance.panelTitle)
             PanelRow {
                 ForEach(0..<2) { index in Button(urls[index]?.lastPathComponent ?? (index == 0 ? "选择原件…" : "选择对照文件…")) { choose(index) }.disabled(working) }
                 Button("开始对比") { compare() }.disabled(working || urls.contains(where: { $0 == nil }))

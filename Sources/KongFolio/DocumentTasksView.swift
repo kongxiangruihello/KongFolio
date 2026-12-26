@@ -6,7 +6,7 @@ struct DocumentTasksView: View {
     @ObservedObject var store: WorkspaceStore
     var body: some View {
         ScrollView { VStack(alignment: .leading, spacing: 12) {
-            Text("后台任务").font(.title2.bold())
+            FolioTitle("务","后台任务")
             ReadingOpenQueue(store:store)
             Text("处理使用任务开始时的文档副本，可关闭面板继续阅读其他文件。暂停和重启会保留已完成页面；继续前核对原件版本。取消不会覆盖原件或已有输出。").font(.caption).foregroundStyle(.secondary)
             if !queue.persistenceMessage.isEmpty { Text(queue.persistenceMessage).font(.caption).foregroundStyle(.red) }

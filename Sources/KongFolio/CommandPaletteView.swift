@@ -11,7 +11,7 @@ struct CommandPaletteView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             TextField("搜索命令，如：表格、旋转、导出 Word", text: $query)
-                .textFieldStyle(.plain).font(.title3).padding(14).focused($focused)
+                .textFieldStyle(.plain).font(ShelfInk.book).padding(14).focused($focused)
                 .onSubmit { choose() }
                 .onKeyPress(.downArrow) { move(1); return .handled }
                 .onKeyPress(.upArrow) { move(-1); return .handled }

@@ -9,7 +9,7 @@ struct ToolbarSettingsView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("自定工具栏").font(.title2.bold())
+            FolioTitle("具","自定工具栏")
             Text("勾选显示的按钮，拖动列表或用箭头调整顺序。标注和快捷工具始终显示；窄窗口会自动使用图标并分排。").font(.caption).foregroundStyle(.secondary)
             Toggle("只显示图标", isOn: Binding(get: { preferences.iconsOnly }, set: { on in update { $0.iconsOnly = on } }))
             List {

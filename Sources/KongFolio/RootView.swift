@@ -38,6 +38,7 @@ struct RootView: View {
                 } else { Color.clear }
             }
         }
+        .folioSurface()
         .onPreferenceChange(LeftNavigationVisibility.self) { leftNavigationWorkspaceID = $0 }
         .overlayPreferenceValue(AnnotationToolsAnchor.self) { anchor in
             if let workspace = store.commandWorkspace {
@@ -117,7 +118,7 @@ struct TabBar: View {
             .padding(.trailing, 8)
         }
         .frame(height: 32)
-        .background(.bar)
+        .folioBar()
     }
 
 }
@@ -195,7 +196,8 @@ private struct TabChip: View {
         HStack(spacing: 6) {
             AppIcon(icon).foregroundStyle(.secondary)
             Text(title + (dirty ? " •" : "")).lineLimit(1).truncationMode(.middle).frame(maxWidth: compact ? 130 : 200, alignment: .leading)
-                .foregroundStyle(dimmed ? .secondary : .primary)
+                .fontWeight(selected ? .semibold : .regular)
+                .foregroundStyle(dimmed ? Color.secondary : (selected ? Brand.accent : Color.primary))
             if let close {
                 Button(action: close) { AppIcon("xmark").font(.caption2) }
                     .buttonStyle(.plain)
@@ -205,7 +207,11 @@ private struct TabChip: View {
         .font(.callout)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(selected ? Color.accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(selected ? Brand.accent.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+        .overlay(alignment:.bottom) {
+            Capsule().fill(selected ? Brand.accent : Color.clear).frame(height:2)
+                .padding(.horizontal,6).allowsHitTesting(false)
+        }
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .help(tooltip)
@@ -222,6 +228,7 @@ private struct TabChip: View {
         if let controller = windows[key] { controller.showWindow(nil); controller.window?.makeKeyAndOrderFront(nil); return }
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1060,height:820),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
         window.identifier = NSUserInterfaceItemIdentifier("research-workbench"); window.title = "阅读与史料研究"; window.minSize = NSSize(width:660,height:420); window.isReleasedWhenClosed = false
+        window.applyFolioAppearance()
         window.contentView = NSHostingView(rootView:ResearchPanel(store:store,research:store.research,onClose:{ [weak window] in window?.close() }))
         let controller = NSWindowController(window:window); windows[key] = controller
         window.center(); controller.showWindow(nil); window.makeKeyAndOrderFront(nil)

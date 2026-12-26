@@ -8,7 +8,7 @@ struct PageTransferSheet: View {
     private var target: Workspace? { store.tabs.compactMap(\.workspace).first { $0.id == request.target } }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("传送 \(request.drag.pages.count) 个页面").font(.title2.bold())
+            Text("传送 \(request.drag.pages.count) 个页面").font(FolioAppearance.panelTitle)
             Text("目标：\(target?.displayName ?? "文档已关闭")")
             if let target {
                 Picker("插入位置", selection: $position) {

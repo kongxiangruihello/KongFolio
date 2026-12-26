@@ -173,15 +173,15 @@ struct FunctionToolbar: View {
             }
             .buttonStyle(.borderless)
             .font(.system(size:16,weight:.medium))
-            .foregroundStyle(context == .pdf ? PDFToolbarPalette.graphite(colorScheme) : Color(nsColor: .secondaryLabelColor))
-            .environment(\.toolbarIconTone, context == .pdf ? PDFToolbarPalette.graphite(colorScheme) : nil)
+            .foregroundStyle(ShelfInk.jade(colorScheme))
+            .environment(\.toolbarIconTone, ShelfInk.jade(colorScheme))
             .padding(.horizontal,12)
             .frame(maxWidth:CGFloat(visible.count+1)*128+(showsQueue ? 40 : 0)+extraWidth+(context == .pdf ? ReaderToolbarProfile.pageControlWidth : 0))
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:visible.isEmpty ? .trailing : .center)
             .onAppear { toolbarWidth = availableWidth }
             .onChange(of:availableWidth) { _,width in toolbarWidth = width }
         }.frame(height:44)
-        .background(.bar)
+        .folioBar()
         .task(id: context == .pdf ? workspace?.displayPath : nil) { refreshIssue() }
         .onReceive(store.library.$catalog.dropFirst()) { _ in
             Task { @MainActor in refreshIssue() }
@@ -213,7 +213,7 @@ struct FunctionToolbar: View {
         }
         .overlay(alignment: toolbarDrop?.after == true ? .trailing : .leading) {
             if toolbarDrop?.action == action {
-                Capsule().fill(context == .pdf ? PDFToolbarPalette.graphite(colorScheme) : Color.accentColor).frame(width: 3, height: 28)
+                Capsule().fill(ShelfInk.jade(colorScheme)).frame(width: 3, height: 28)
                     .allowsHitTesting(false)
             }
         }
@@ -520,7 +520,12 @@ private struct ToolbarControlSurface<Content: View>: View {
             .environment(\.toolbarIconTone, activeTone ?? toolbarIconTone)
             .background {
                 RoundedRectangle(cornerRadius: 7)
-                    .fill(activeTone?.opacity(0.15) ?? Color.primary.opacity(hovered ? 0.07 : 0))
+                    .fill(activeTone?.opacity(hovered ? 0.22 : 0.14) ?? Brand.accent.opacity(hovered ? 0.10 : 0))
+            }
+            .overlay(alignment:.bottom) {
+                if let activeTone {
+                    Capsule().fill(activeTone).frame(width:16,height:2).allowsHitTesting(false)
+                }
             }
             .onHover { hovered = $0 }
     }

@@ -396,7 +396,7 @@ struct PDFExcerptSelectionPrompt: View {
                 .accessibilityLabel("关闭选择更多提示")
             }
             .padding(10)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .background(FolioAppearance.paper, in: RoundedRectangle(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary).allowsHitTesting(false) }
             .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
             .accessibilityIdentifier("pdfExcerptSelectionPrompt")
@@ -645,6 +645,7 @@ struct ReadingDeskWindowView: View {
         window.title = "阅读资料库 · 摘录、标注、评论与笔记"; window.identifier = NSUserInterfaceItemIdentifier("reading-desk")
         window.minSize = NSSize(width:600,height:460); window.isReleasedWhenClosed = false
         super.init(window:window); window.delegate = self
+        window.applyFolioAppearance()
         window.contentView = NSHostingView(rootView:ReadingDeskWindowView(store:store,session:session))
     }
     required init?(coder:NSCoder) { fatalError("not used") }

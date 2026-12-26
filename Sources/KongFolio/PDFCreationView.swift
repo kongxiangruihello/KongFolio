@@ -64,18 +64,18 @@ struct PDFCreationView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Label("新建 PDF", appIcon: "doc.badge.plus").font(.title2.bold())
+                Label("新建 PDF", appIcon: "doc.badge.plus").font(FolioAppearance.panelTitle)
                 Spacer()
                 if busy { ProgressView().controlSize(.small); Text("正在创建…").foregroundStyle(.secondary) }
             }.padding(22)
             HStack(spacing: 6) {
                 ForEach(PDFCreationSource.allCases) { item in
                     Button { source = item } label: {
-                        Label(item.rawValue, appIcon: item.symbol)
+                        Label(item.rawValue, appIcon: item.symbol, tone:source == item ? Color.white : Brand.accent)
                             .font(.system(size: 13, weight: .medium))
                             .padding(.horizontal, 12).frame(height: 36)
                             .foregroundStyle(source == item ? Color.white : Color.primary)
-                            .background(source == item ? Brand.accent : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                            .background(source == item ? FolioAppearance.solidInk : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
                     }.buttonStyle(.plain)
                     .disabled(busy)
                     .overlay(alignment: .topTrailing) {
@@ -114,7 +114,7 @@ struct PDFCreationView: View {
             }.padding(18)
         }
         .frame(minWidth: 860, idealWidth: 920, minHeight: 630, idealHeight: 690)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(FolioAppearance.paper)
         .interactiveDismissDisabled(busy)
         .dropDestination(for: URL.self) { urls, _ in
             guard !busy else { return false }
@@ -287,7 +287,7 @@ struct PDFCreationView: View {
                                 Button { inputs.swapAt(index, index+1) } label: { AppIcon("chevron.down") }.disabled(index == inputs.count-1).help("下移")
                                 Button { inputs.removeAll { $0.id == input.id } } label: { AppIcon("xmark") }.help("移除")
                             }
-                            .padding(12).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                            .padding(12).background(FolioAppearance.paper, in: RoundedRectangle(cornerRadius: 8))
                             .contentShape(Rectangle())
                             .onDrag { dragging = input.id; return NSItemProvider(object: input.id.uuidString as NSString) }
                             .onDrop(of: [.utf8PlainText], delegate: PDFCreationOrderDrop(target: input.id, inputs: $inputs, dragging: $dragging))

@@ -23,7 +23,7 @@ struct SignatureManagerSheet: View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
                 VStack(alignment:.leading,spacing:4) {
-                    Text("签名管理").font(.title3.bold())
+                    FolioTitle("签","签名管理")
                     if readable { Text("\(templates.count) 枚已保存签名").font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
@@ -99,7 +99,7 @@ struct SignatureManagerSheet: View {
             }.frame(maxWidth:.infinity)
         }
         .frame(height:min(280,CGFloat(templates.count)*64))
-        .background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:8))
+        .background(FolioAppearance.paper,in:RoundedRectangle(cornerRadius:8))
         .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(.quaternary).allowsHitTesting(false) }
         .accessibilityLabel("已保存签名列表")
     }

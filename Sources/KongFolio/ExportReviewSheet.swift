@@ -7,7 +7,7 @@ struct ExportReviewSheet: View {
     @State private var message = ""
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            Text(request.title).font(.title2.bold());Text(request.summary).foregroundStyle(.secondary)
+            Text(request.title).font(FolioAppearance.panelTitle);Text(request.summary).foregroundStyle(.secondary)
             if working { ProgressView("正在核对页码、图片、表格和修改草稿…") }
             else {
                 Text(issues.isEmpty ? "检查通过，可选择位置导出" : "\(issues.filter{$0.severity == .blocking}.count) 项需要处理 · \(issues.filter{$0.severity == .warning}.count) 项提示").font(.headline)

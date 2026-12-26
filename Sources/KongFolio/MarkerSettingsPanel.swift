@@ -79,7 +79,7 @@ struct AnchoredExcerptTools: View {
                 }
                 .environment(\.toolbarIconTone, PDFToolbarPalette.graphite(colorScheme))
                 .padding(Self.padding)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .background(FolioAppearance.paper, in: RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary).allowsHitTesting(false) }
                 .shadow(color: .black.opacity(0.16), radius: 7, y: 3)
                 .accessibilityIdentifier("quickExcerptTools")
@@ -131,7 +131,7 @@ private struct QuickAnnotationTools: View {
         }
         .environment(\.toolbarIconTone, PDFToolbarPalette.graphite(colorScheme))
         .padding(Self.padding)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .background(FolioAppearance.paper, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.16), radius: 7, y: 3)
         .accessibilityIdentifier("quickAnnotationTools")
@@ -169,7 +169,7 @@ struct MarkerSettingsPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("笔类工具").font(.headline)
+                FolioTitle("笔","笔类工具")
                 Spacer()
                 Button { workspace.showPenSettings = false } label: {
                     AppIcon("xmark").frame(width: 26, height: 26)
@@ -180,7 +180,7 @@ struct MarkerSettingsPanel: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(.bar)
+            .folioBar()
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -241,7 +241,7 @@ struct MarkerSettingsPanel: View {
             }
         }
         .frame(maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(FolioAppearance.paper)
         .tint(Brand.accent)
         .accessibilityIdentifier("markerSettingsPanel")
     }
@@ -273,7 +273,7 @@ struct MarkerSettingsPanel: View {
             Label(touch.title, appIcon: symbol)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
-                .background(selected ? Brand.accent.opacity(0.13) : Color(nsColor: .controlBackgroundColor),
+                .background(selected ? Brand.accent.opacity(0.13) : FolioAppearance.paper,
                             in: RoundedRectangle(cornerRadius: 7))
                 .overlay {
                     RoundedRectangle(cornerRadius: 7)

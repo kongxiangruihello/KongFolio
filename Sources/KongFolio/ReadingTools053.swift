@@ -27,7 +27,7 @@ struct ReadingTools053:View {
     private var single:ReadingLibraryItem? { ids.count==1 ? selected.first:nil }
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
-            HStack { Text("阅读整理与输出").font(.title2.bold());Spacer();Button("完成") { dismiss() } }
+            HStack { FolioTitle("辑","阅读整理与输出");Spacer();Button("完成") { dismiss() } }
             Text(ids.isEmpty ? "未选记录；目录导出与备份包含全部资料。" : "已选 \(selected.count) 条；正文、出处和收录时间会保留。").font(.callout).foregroundStyle(.secondary)
             Picker("功能",selection:$page) { ForEach(Page.allCases,id:\.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.menu)
             Divider()

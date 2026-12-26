@@ -18,7 +18,7 @@ struct PDFThumbnailGrid: View {
             if !inSidebar {
                 toolbar
                     .padding(10)
-                    .background(.bar)
+                    .folioBar()
                 Divider()
             }
             if workspace.readingLocked {
@@ -47,7 +47,7 @@ struct PDFThumbnailGrid: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(FolioAppearance.paper)
         .onChange(of: workspace.layoutRevision) { _, _ in anchor = nil; dropIndicator = nil }
         .confirmationDialog("删除 \(workspace.effectivePages.count) 页？", isPresented: $confirmingDeletion) {
             Button("删除页面", role: .destructive) { if canEdit { workspace.remove() } }

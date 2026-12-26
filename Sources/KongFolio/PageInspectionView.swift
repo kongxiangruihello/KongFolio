@@ -16,7 +16,7 @@ struct PageInspectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("空白页与重复页检查").font(.title2.bold()); Spacer()
+                Text("空白页与重复页检查").font(FolioAppearance.panelTitle); Spacer()
                 if working { ProgressView().controlSize(.small) }
                 Button("重新检查") { scan() }.disabled(working)
             }

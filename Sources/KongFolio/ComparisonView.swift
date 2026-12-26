@@ -15,7 +15,7 @@ struct PDFDifferenceCanvas: NSViewRepresentable {
         let stack=LayoutStack();stack.orientation = .horizontal;stack.distribution = .fillEqually;stack.spacing=8
         stack.laidOut = { [weak coordinator=context.coordinator] in coordinator?.fit() }
         for pdf in context.coordinator.views {
-            pdf.displayMode = .singlePage;pdf.autoScales=true;pdf.backgroundColor = .windowBackgroundColor
+            pdf.displayMode = .singlePage;pdf.autoScales=true;pdf.backgroundColor = FolioAppearance.deskNS
             stack.addArrangedSubview(pdf)
         }
         context.coordinator.install()
@@ -229,7 +229,7 @@ struct RecipeTrialView: View {
     @State private var worker:Task<RecipeTrial.Result,Error>?
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("配方试跑与对照 · \(source.lastPathComponent)").font(.title2.bold())
+            Text("配方试跑与对照 · \(source.lastPathComponent)").font(FolioAppearance.panelTitle)
             HStack {
                 TextField("原件页码（最多 6 页）",text:$range).frame(width:220).disabled(running)
                 Button("试跑所选页") { run() }.disabled(running)

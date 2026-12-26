@@ -835,7 +835,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
               let drag = store.beginPDFExcerptDrag(record,from:workspace) else { return }
         let item = NSDraggingItem(pasteboardWriter:drag.pasteboardItem())
         let preview = NSImage(size:NSSize(width:230,height:40),flipped:false) { rect in
-            NSColor.windowBackgroundColor.setFill()
+            FolioAppearance.paperNS.setFill()
             NSBezierPath(roundedRect:rect,xRadius:7,yRadius:7).fill()
             let text = String(record.quote.split(whereSeparator:\.isNewline).first?.prefix(36) ?? "")
             let style = NSMutableParagraphStyle()

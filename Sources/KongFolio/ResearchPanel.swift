@@ -32,7 +32,7 @@ struct ResearchPanel: View {
     private var path: String { workspace?.displayPath ?? "" }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack { Text("阅读与史料研究").font(.headline); Spacer(); Text(workspace?.displayName ?? "未打开书籍").lineLimit(1); Button("关闭") { controller.flushAcademicDraft(); if let onClose { onClose() } else { dismiss() } }.keyboardShortcut(.cancelAction) }
+            HStack { FolioTitle("研","阅读与史料研究"); Spacer(); Text(workspace?.displayName ?? "未打开书籍").lineLimit(1); Button("关闭") { controller.flushAcademicDraft(); if let onClose { onClose() } else { dismiss() } }.keyboardShortcut(.cancelAction) }
             if panelWidth < 900 { tabPicker.pickerStyle(.menu) } else { tabPicker.pickerStyle(.segmented) }
             if let warning = research.warning(path:path) { VStack(alignment:.leading) { Text(warning).foregroundStyle(.orange); HStack { Button("检查原文件") { store.checkOpenSourceChanges() }; Button("保留备份并重新载入") { if let workspace { controller.reloadSource(workspace) } }; Button("核对后确认当前关联") { if let workspace { controller.confirmSource(workspace,research:research) } } } }.disabled(controller.busy) }
             ScrollView {

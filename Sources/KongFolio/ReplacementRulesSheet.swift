@@ -6,7 +6,7 @@ struct ReplacementRulesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("导出时的替换规则").font(.title2.bold())
+            Text("导出时的替换规则").font(FolioAppearance.panelTitle)
             Text("每行一条：错字=正字（也可写 → 或 ->）。右边留空表示删除。# 开头的行是备注。规则按从上到下的顺序，对导出的整段文字逐条替换。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $workspace.replacementText)

@@ -6,7 +6,7 @@ struct OCRQualitySheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("OCR 质量检查").font(.title2.bold())
+            Text("OCR 质量检查").font(FolioAppearance.panelTitle)
             if workspace.ocrChecked == 0 {
                 Text("还没有页面带有识别记录。先运行 OCR（竖排书请选“竖排”），再来检查。").foregroundStyle(.secondary)
             } else {

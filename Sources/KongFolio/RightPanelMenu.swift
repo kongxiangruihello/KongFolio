@@ -112,7 +112,7 @@ struct RightReadingPanelLayout<Content: View>: View {
                 Spacer(minLength: 0)
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(FolioAppearance.paper)
         } else {
             panel
         }

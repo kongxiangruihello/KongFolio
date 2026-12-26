@@ -319,7 +319,7 @@ struct ReadingLibraryView: View {
                     store.writingSearchRequest = UUID()
                 } label: {
                     Text(hit.field.rawValue+" · ")+Text(SearchResultHighlight.text(hit.context,query:hit.matchedText))
-                }.font(.caption).lineLimit(2).buttonStyle(.plain).foregroundStyle(.blue)
+                }.font(.caption).lineLimit(2).buttonStyle(.plain).foregroundStyle(Brand.accent)
             } else if let context=item.matchingContext(query) {
                 Text(SearchResultHighlight.text(context,query:query)).font(.caption).lineLimit(2)
             }

@@ -20,7 +20,7 @@ struct TaskCenterPanel: View {
         VStack(alignment:.leading,spacing:10) {
             ScrollView {
             VStack(alignment:.leading,spacing:10) {
-            HStack { Text("任务中心与扫描配方").font(.title2.bold());Spacer();Text("已完成 \(queue.completedCount)/\(queue.items.count) · 失败 \(queue.failedCount)").font(.caption) }
+            HStack { Text("任务中心与扫描配方").font(FolioAppearance.panelTitle);Spacer();Text("已完成 \(queue.completedCount)/\(queue.items.count) · 失败 \(queue.failedCount)").font(.caption) }
             HStack(alignment:.top,spacing:16) {
                 VStack(alignment:.leading) {
                     List(selection:$selected) { ForEach(recipes) { Text($0.name).tag($0.id as UUID?) } }.frame(width:220,height:280)

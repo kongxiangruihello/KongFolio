@@ -60,7 +60,7 @@ struct ScanWorkshop: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(splitOnly ? "拆分页面" : "扫描整理").font(.title2.bold())
+            Text(splitOnly ? "拆分页面" : "扫描整理").font(FolioAppearance.panelTitle)
             if !splitOnly {
                 Picker("工具", selection: $tab) {
                     Text("跨页切分").tag(0); Text("纠偏").tag(1); Text("异常页检查").tag(2)

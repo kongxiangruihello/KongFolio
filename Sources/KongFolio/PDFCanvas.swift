@@ -19,7 +19,7 @@ struct PDFCanvas: View {
 private struct NativePDFCanvas: NSViewRepresentable {
     @ObservedObject var workspace: Workspace
     func makeNSView(context: Context) -> ReadingPDFContainer {
-        let view = DrawingPDFView(); view.workspace = workspace; view.autoScales = true; view.displayMode = .singlePageContinuous; view.displayDirection = .vertical; view.backgroundColor = .windowBackgroundColor
+        let view = DrawingPDFView(); view.workspace = workspace; view.autoScales = true; view.displayMode = .singlePageContinuous; view.displayDirection = .vertical; view.backgroundColor = FolioAppearance.deskNS
         view.registerForDraggedTypes(view.registeredDraggedTypes + [.fileURL])
         workspace.pdfView = view
         let coordinator = context.coordinator
@@ -58,7 +58,7 @@ private struct NativePDFCanvas: NSViewRepresentable {
             case .continuous: display = .singlePageContinuous
             }
         }
-        view.backgroundColor = workspace.isMakingPDF ? .underPageBackgroundColor : .windowBackgroundColor
+        view.backgroundColor = FolioAppearance.deskNS
         let layoutChanged = view.displayMode != display
         if replaced {
             view.clearSourceHighlight()

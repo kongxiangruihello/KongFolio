@@ -17,9 +17,7 @@ enum PDFToolbarPalette {
     }
 
     static func graphiteColor(inDarkMode: Bool) -> NSColor {
-        NSColor(srgbRed: inDarkMode ? 0.83 : 0.24,
-                green: inDarkMode ? 0.84 : 0.25,
-                blue: inDarkMode ? 0.87 : 0.29, alpha: 1)
+        FolioAppearance.ink(inDarkMode)
     }
 }
 
@@ -40,7 +38,7 @@ struct AppIcon: View {
                 .symbolRenderingMode(.monochrome)
                 .foregroundStyle(toolbarIconTone)
         } else {
-            let primary = tone ?? Self.color(for: symbol)
+            let primary = tone ?? Self.interfaceColor(for:symbol)
             Image(systemName: symbol)
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(primary, primary.opacity(0.75), primary.opacity(0.58))
@@ -48,6 +46,15 @@ struct AppIcon: View {
     }
 
     static let onAccent = Color(red: 0.76, green: 0.93, blue: 1)
+
+    private static func interfaceColor(for symbol:String) -> Color {
+        // Preserve alerts, destructive actions and status colours. Active tools use color(for:).
+        switch String(symbol.prefix { $0 != "." }) {
+        case "trash", "exclamationmark", "checkmark", "star", "clock", "flag", "highlighter":
+            return color(for:symbol)
+        default: return Brand.accent
+        }
+    }
 
     static func color(for symbol: String) -> Color {
         switch symbol {

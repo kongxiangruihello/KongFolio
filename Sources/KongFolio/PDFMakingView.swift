@@ -15,7 +15,7 @@ struct PDFMakingToolbar: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 44)
-        .background(.bar)
+        .folioBar()
     }
 
     private func controls(compact: Bool) -> some View {
@@ -141,7 +141,7 @@ struct PDFMakingContent: View {
                         }
                         .buttonStyle(.bordered)
                         .padding(8)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                        .background(FolioAppearance.paper, in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
                 .frame(minWidth: 200, maxWidth: .infinity, maxHeight: .infinity)
@@ -149,7 +149,7 @@ struct PDFMakingContent: View {
             if workspace.placingSignature?.isPageImage == true {
                 Divider()
                 PDFPageImagePlacementControls(workspace: workspace)
-                    .padding(10).frame(maxWidth: .infinity).background(.bar)
+                    .padding(10).frame(maxWidth: .infinity).folioBar()
             } else if workspace.placingSignature != nil {
                 HStack {
                     Button("放置签名") { workspace.confirmSignaturePlacement() }.buttonStyle(.borderedProminent)
@@ -172,7 +172,7 @@ struct PDFMakingContent: View {
             .buttonStyle(.borderless)
             .font(.caption)
             .padding(.horizontal, 10).frame(height: 34)
-            .background(.bar)
+            .folioBar()
         }
         .onAppear { workspace.showsPageThumbnails = false }
         .onChange(of: workspace.showsPageThumbnails) { _, value in

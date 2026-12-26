@@ -45,7 +45,7 @@ struct AnnotationBar: View {
     @ViewBuilder private var caption: some View {
         if let hovered {
             Text(hovered).font(.caption).padding(.horizontal, 10).padding(.vertical, 4)
-                .background(.regularMaterial, in: Capsule())
+                .background(FolioAppearance.paper, in: Capsule())
                 .overlay(Capsule().stroke(Color.primary.opacity(0.15), lineWidth: 0.5))
                 .transition(.opacity)
         }
@@ -126,7 +126,7 @@ struct AnnotationBar: View {
         .frame(width: max(120, availableWidth - 20))
 
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .background(FolioAppearance.paper, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.15), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
     }
@@ -136,8 +136,8 @@ struct AnnotationBar: View {
                 Button {
                     workspace.selectTool(entry.tool, highlighter: entry.highlighter)
                 } label: {
-                    AppIcon(entry.symbol).frame(width: 26, height: 24)
-                        .background(active(entry) ? Color.accentColor.opacity(0.28) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                    AppIcon(entry.symbol,tone:active(entry) ? AppIcon.color(for:entry.symbol) : Brand.accent).frame(width: 26, height: 24)
+                        .background(active(entry) ? AppIcon.color(for:entry.symbol).opacity(0.17) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
                 .hint(entry.help, $hovered)

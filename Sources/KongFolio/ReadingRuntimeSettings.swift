@@ -9,7 +9,7 @@ struct ReadingRuntimeSettings: View {
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
             HStack {
-                Text("启动恢复与阅读内存").font(.headline)
+                FolioTitle("启","启动恢复与阅读内存")
                 Spacer()
                 Button("运行状态与诊断…") {
                     dismiss()

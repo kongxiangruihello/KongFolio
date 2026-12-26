@@ -5,10 +5,10 @@ enum ShelfInk {
     static let book = Font.custom("STSongti-SC-Bold", size: 15)
     static let seal = Color(red: 0.68, green: 0.22, blue: 0.16)
     static func jade(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.55, green: 0.82, blue: 0.76) : Color(red: 0.09, green: 0.33, blue: 0.30)
+        Color(nsColor:FolioAppearance.ink(scheme == .dark))
     }
     static func paper(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.12, green: 0.14, blue: 0.14) : Color(red: 0.983, green: 0.977, blue: 0.953)
+        Color(nsColor:FolioAppearance.sheet(scheme == .dark))
     }
 }
 

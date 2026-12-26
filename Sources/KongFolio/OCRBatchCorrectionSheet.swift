@@ -10,7 +10,7 @@ struct OCRBatchCorrectionSheet: View {
     @State private var rulesUsed = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("OCR 批量纠错").font(.title2.bold())
+            Text("OCR 批量纠错").font(FolioAppearance.panelTitle)
             Text("每行填写“错字=正字”，规则保存在本机。先预览，再勾选要改的位置；重叠内容优先使用上面的规则，替换结果不再次匹配。").font(.caption).foregroundStyle(.secondary)
             TextEditor(text: $workspace.replacementText).font(.system(.body, design: .monospaced)).frame(height: 100).border(.secondary.opacity(0.4))
             PanelRow {

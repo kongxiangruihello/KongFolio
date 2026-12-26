@@ -14,7 +14,7 @@ struct ExcerptNotebookView: View {
     @State private var message = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("摘录生成 Markdown 笔记").font(.title2.bold())
+            Text("摘录生成 Markdown 笔记").font(FolioAppearance.panelTitle)
             TextField("笔记标题", text: $title)
             PanelRow {
                 Picker("汇总方式", selection: $grouping) { ForEach(ExcerptNotebook.Grouping.allCases) { Text($0.rawValue).tag($0) } }.frame(width: 230)

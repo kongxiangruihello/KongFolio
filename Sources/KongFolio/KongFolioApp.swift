@@ -245,6 +245,7 @@ struct WindowAccessor: NSViewRepresentable {
     func attach(_ window: NSWindow) {
         guard self.window !== window || window.delegate !== self else { return }
         self.window = window
+        window.applyFolioAppearance()
         window.delegate = self
     }
 

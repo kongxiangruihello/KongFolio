@@ -30,7 +30,7 @@ struct ExportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(workspace.exportOptions.format == .pdf ? "导出设置" : "导出页面为图片").font(.title2.bold())
+            Text(workspace.exportOptions.format == .pdf ? "导出设置" : "导出页面为图片").font(FolioAppearance.panelTitle)
             if workspace.exportOptions.format != .pdf {
                 Picker("图片格式",selection:$workspace.exportOptions.format) {
                     ForEach(ExportFormat.images) { Text($0.rawValue).tag($0) }

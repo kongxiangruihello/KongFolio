@@ -5,7 +5,7 @@ struct TextLayoutSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("排版设置").font(.title2.bold())
+            Text("排版设置").font(FolioAppearance.panelTitle)
             Picker("字体", selection: $note.layoutOptions.fontName) {
                 Text("宋体").tag("Songti SC"); Text("苹方").tag("PingFang SC"); Text("Helvetica").tag("Helvetica")
             }

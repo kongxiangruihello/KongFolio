@@ -27,6 +27,8 @@ private struct AdaptiveSheet: ViewModifier {
         }
         .frame(width: size.width, height: size.height)
         .background(PanelParentObserver { parent = $0 })
+        .scrollContentBackground(.hidden)
+        .folioSurface()
     }
 }
 private struct PanelParentObserver: NSViewRepresentable {

@@ -17,7 +17,7 @@ struct BoardView: View {
             ScrollViewReader { proxy in
                 ScrollView([.horizontal, .vertical]) {
                     ZStack(alignment: .topLeading) {
-                        Color(nsColor: .textBackgroundColor)
+                        FolioAppearance.paper
                         linkLines
                         ForEach(board.cards.sorted { $0.z < $1.z }) { card in
                             CardView(board: board, card: card, store: workspace.store, connecting: connecting, firstEnd: $firstEnd)
@@ -32,7 +32,7 @@ struct BoardView: View {
                     .frame(width: board.canvasSize.width, height: board.canvasSize.height, alignment: .topLeading)
                     .coordinateSpace(name: "board")
                 }
-                .background(Color(nsColor: .textBackgroundColor))
+                .background(FolioAppearance.paper)
                 // A new excerpt, or a click on an excerpt's colour in the document, brings its card into view.
                 .onChange(of: board.focusedID) { _, id in
                     guard let id else { return }
@@ -54,7 +54,7 @@ struct BoardView: View {
     private var header: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Text(board.displayTitle + (board.dirty && board.hasContent ? " •" : "")).font(.headline).lineLimit(1)
+                Text(board.displayTitle + (board.dirty && board.hasContent ? " •" : "")).font(ShelfInk.book).lineLimit(1)
                 Divider().frame(height: 16)
                 Button { workspace.excerptSelection() } label: { Label("摘录选中文字", appIcon: "text.quote") }
                     .help("把选中的文字放进工作区（⌥⌘E）")

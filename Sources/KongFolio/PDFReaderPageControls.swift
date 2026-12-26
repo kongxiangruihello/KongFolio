@@ -10,7 +10,13 @@ struct PDFReaderPageControls: View {
         HStack(spacing: 4) {
             step(-1, title: "上一页", symbol: "chevron.left")
             TextField("页码", text: $pageNumber)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .padding(.vertical,4)
+                .background(Brand.accent.opacity(0.07),in:RoundedRectangle(cornerRadius:5))
+                .overlay {
+                    RoundedRectangle(cornerRadius:5).stroke(Brand.accent.opacity(editingPage ? 0.9 : 0.22))
+                        .allowsHitTesting(false)
+                }
                 .multilineTextAlignment(.center)
                 .font(.caption.monospacedDigit())
                 .frame(width: 42)

@@ -66,7 +66,7 @@ struct ShelfPeriodicalOverview: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text(publication+" · 刊物总览").font(.title2).fontWeight(.semibold)
+                Text(publication+" · 刊物总览").font(FolioAppearance.panelTitle)
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -136,7 +136,7 @@ struct ShelfScopeExportView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text("导出书架范围内的阅读记录").font(.title2).fontWeight(.semibold)
+                Text("导出书架范围内的阅读记录").font(FolioAppearance.panelTitle)
                 Spacer()
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
             }

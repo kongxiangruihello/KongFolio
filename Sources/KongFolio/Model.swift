@@ -258,9 +258,8 @@ struct Bibliography: Codable, Equatable {
 }
 
 enum Brand {
-    /// Shared kong-series blue, sampled from the KongFetch icon (#3B73EF).
-    static let accent = Color(red: 59 / 255, green: 115 / 255, blue: 239 / 255)
-    static let accentNS = NSColor(srgbRed: 59 / 255, green: 115 / 255, blue: 239 / 255, alpha: 1)
+    static let accent = FolioAppearance.inkColor
+    static let accentNS = FolioAppearance.accentNS
 }
 
 enum AppInfo {

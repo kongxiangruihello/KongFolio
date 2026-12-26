@@ -17,7 +17,7 @@ struct TableExtractionSheet: View {
     init(workspace: Workspace) { self.workspace = workspace; _model = StateObject(wrappedValue: TableEditorModel(storage: workspace.storage)) }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("整理表格 · 第 \((model.draft?.page ?? workspace.selection) + 1) 页").font(.title2.bold())
+            Text("整理表格 · 第 \((model.draft?.page ?? workspace.selection) + 1) 页").font(FolioAppearance.panelTitle)
             Text("框选表格后识别行列，拖动蓝线调整。单元格修改自动保留；重新生成会替换单元格，可撤销。").font(.caption).foregroundStyle(.secondary)
             if let image = model.image, let draft = model.draft {
                 TableGridView(image: image, grid: draft.grid, regionMode: regionMode, change: model.changeGrid).frame(height: 260).disabled(model.working || model.stale)

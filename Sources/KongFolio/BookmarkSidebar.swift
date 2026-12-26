@@ -65,7 +65,7 @@ struct BookmarkSidebar: View {
                               proposed.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ||
                               proposed.trimmingCharacters(in:.whitespacesAndNewlines) == item.label)
                 }
-            }.padding(20).frame(width:360)
+            }.padding(20).frame(width:360).folioSurface()
         }
     }
 
@@ -84,12 +84,8 @@ struct BookmarkSidebar: View {
                 .fixedSize().help(order.rawValue).accessibilityLabel("书签排序")
             }
             HStack(spacing:4) {
-                TextField("搜名称或页码",text:$query)
+                ShelfSearch(prompt:"搜名称或页码",query:$query)
                     .help("名称支持简繁通查。#12 查 PDF 第 12 页，@12 查手动设置的印刷页码")
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName:"xmark.circle.fill") }
-                        .buttonStyle(.plain).accessibilityLabel("清除书签筛选")
-                }
             }
         }
     }

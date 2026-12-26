@@ -12,7 +12,7 @@ struct OCRReview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("OCR 对照校正 · 第 \(page + 1) 页").font(.headline)
+                Text("OCR 对照校正 · 第 \(page + 1) 页").font(ShelfInk.book)
                 Toggle("只看低置信度与已改行", isOn: $doubtfulOnly)
                 Spacer()
                 Button("取消") { workspace.showOCRReview = false }

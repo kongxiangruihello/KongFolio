@@ -6,7 +6,7 @@ struct CompressSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("压缩 PDF").font(.title2.bold())
+            Text("压缩 PDF").font(FolioAppearance.panelTitle)
             Toggle("压到指定大小以内", isOn: $workspace.compressUseTarget)
             if workspace.compressUseTarget {
                 PanelRow {

@@ -39,7 +39,7 @@ struct PDFSelectionActions: View {
         }
         .font(.system(size: 13, weight: .semibold))
         .padding(6)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
+        .background(FolioAppearance.paper, in: RoundedRectangle(cornerRadius: 11))
         .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.17)).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.26), radius: 5, y: 2)
         .padding(compact ? 5 : 7)
@@ -131,7 +131,7 @@ struct PDFSelectionActions: View {
     private func action(_ title: String, icon: String, help: String, primary: Bool = false, showTitle: Bool = false,
                         perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            caption(title, icon: icon, showText: showTitle || primary || !compact, tone: primary ? AppIcon.onAccent : nil)
+            caption(title, icon: icon, showText: showTitle || primary || !compact, tone: primary ? .white : nil)
         }
         .buttonStyle(PDFSelectionActionStyle(primary: primary))
         .accessibilityLabel(title)
@@ -156,7 +156,7 @@ private struct PDFSelectionActionStyle: ButtonStyle {
             .foregroundStyle(primary ? Color.white : Color.primary)
             .padding(.horizontal, horizontalPadding)
             .frame(minWidth: 32, minHeight: 31)
-            .background(primary ? Color(nsColor: .systemBlue).opacity(configuration.isPressed ? 0.76 : 1)
+            .background(primary ? FolioAppearance.solidInk.opacity(configuration.isPressed ? 0.76 : 1)
                                 : Color.primary.opacity(configuration.isPressed ? 0.15 : 0.055),
                         in: RoundedRectangle(cornerRadius: 6))
             .contentShape(RoundedRectangle(cornerRadius: 6))

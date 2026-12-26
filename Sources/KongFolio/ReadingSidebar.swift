@@ -94,10 +94,11 @@ struct ReadingSidebar: View {
     private var searchResults: some View {
         Group {
             if let store = workspace.store {
-                ReadingSearchScopeMenu(store:store,title:"当前 PDF 正文").padding(.horizontal,10)
+                RecordMasthead(seal:"检",title:"正文检索") { EmptyView() }.padding(.horizontal,10)
+                ReadingSearchScopeMenu(store:store,title:"当前 PDF 正文").menuStyle(.borderlessButton).fixedSize().padding(.horizontal,10)
             }
             HStack {
-                TextField("搜索当前 PDF 正文（简繁通查）", text: $workspace.search).focused($searchFocused053).onSubmit { workspace.find() }.accessibilityLabel("PDF 正文关键词")
+                TextField("搜索当前 PDF 正文（简繁通查）", text: $workspace.search).focused($searchFocused053).modifier(DeskSearchStyle(focused:searchFocused053)).environment(\.isReadingDesk,true).onSubmit { workspace.find() }.accessibilityLabel("PDF 正文关键词")
                 Button { workspace.find() } label: { AppIcon("magnifyingglass") }
             }
             .padding(.horizontal, 10)

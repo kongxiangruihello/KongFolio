@@ -21,7 +21,7 @@ struct FormTemplateSheet: View {
     @State private var worker: Task<Void, Never>?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("扫描表单模板 · 第 \(page + 1) 页").font(.title2.bold())
+            Text("扫描表单模板 · 第 \(page + 1) 页").font(FolioAppearance.panelTitle)
             Text("在扫描表格上框选输入框或勾选框，拖动字段移动，拖动右下角缩放；空白处框选新增。模板不记录填写值。").font(.caption).foregroundStyle(.secondary)
             Picker("已保存模板", selection: $chosen) {
                 Text("新建模板").tag(nil as UUID?)

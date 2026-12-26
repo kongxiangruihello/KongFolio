@@ -5,7 +5,7 @@ struct EditorDisplaySheet: View {
     @Environment(\.dismiss) private var dismiss
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
-            Text("编辑区显示设置").font(.title2.bold())
+            Text("编辑区显示设置").font(FolioAppearance.panelTitle)
             Text("放大文字、调整行宽与间距，设置会自动记住。只影响屏幕显示，导出与打印使用各自的版式设置。").font(.body).foregroundStyle(.secondary)
             Form {
                 Stepper("编辑字号：\(Int(note.editorDisplay.size))",value:$note.editorDisplay.size,in:14...30)

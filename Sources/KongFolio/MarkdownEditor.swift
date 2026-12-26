@@ -26,11 +26,11 @@ struct MarkdownEditorView: View {
                                    showDocumentDisplay:{ showDisplay = true })
                         .frame(maxWidth:.infinity,alignment:.leading)
                         .padding(.horizontal,12)
-                        .padding(.vertical,8).background(.bar)
+                        .padding(.vertical,8).folioBar()
                 } else {
                     editorHeader(width:proxy.size.width)
                         .frame(maxWidth:.infinity,alignment:.leading)
-                        .padding(.horizontal,16).padding(.vertical,8).background(.bar)
+                        .padding(.horizontal,16).padding(.vertical,8).folioBar()
                 }
                 if note.saveConflict { SaveConflictBanner(copy: { note.save(asNew: true) }, reload: note.reloadAfterConflict,compare:{ note.editingTool = .merge }) }
                 Divider()
@@ -328,7 +328,7 @@ struct MarkdownPreview: NSViewRepresentable {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
-        view.backgroundColor = .windowBackgroundColor
+        view.backgroundColor = FolioAppearance.deskNS
         return view
     }
 

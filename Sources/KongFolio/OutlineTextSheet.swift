@@ -11,7 +11,7 @@ struct OutlineTextSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("目录文本").font(.title2.bold())
+            Text("目录文本").font(FolioAppearance.panelTitle)
             Text("每行一条：标题 页码。行首缩进（一个制表符或两个空格）表示下一级。页码后面可以带 “……” 之类的点线。把整份目录粘贴进来也行。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             PanelRow {

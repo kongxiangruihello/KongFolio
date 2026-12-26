@@ -14,7 +14,7 @@ struct ReaderCenter: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
-                Text("阅读工作台").font(.title2.bold())
+                FolioTitle("阅","阅读工作台")
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }

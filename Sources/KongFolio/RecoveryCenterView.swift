@@ -13,7 +13,7 @@ struct RecoveryCenterView: View {
     private var selectedItem: RecoveryItem? { items.first { $0.id == selected } }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("恢复中心").font(.title2.bold())
+            FolioTitle("复","恢复中心")
             Text("集中查看冲突副本、Word 与表格草稿。打开时创建独立副本，原件和恢复记录保留。").font(.caption).foregroundStyle(.secondary)
             TextField("搜索文件名或类型", text: $query).textFieldStyle(.roundedBorder)
             Picker("恢复记录", selection: $selected) {

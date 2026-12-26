@@ -87,7 +87,7 @@ struct ReadingExcerptVersionsSheet: View {
     private func column(_ record:ReadingRecord) -> some View {
         ScrollView {
             VStack(alignment:.leading,spacing:10) {
-                Text(record.displayTitle).font(.title3.bold()).textSelection(.enabled)
+                Text(record.displayTitle).font(FolioAppearance.panelTitle).textSelection(.enabled)
                 ForEach(Array(record.citations053.enumerated()),id:\.offset) { _,citation in
                     Text(ReadingExportOrdering.citation(citation)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }

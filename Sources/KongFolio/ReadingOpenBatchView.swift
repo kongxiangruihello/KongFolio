@@ -10,7 +10,7 @@ struct ReadingOpenBatchView: View {
         let pagination = ReadingPagination(total:entries.count,page:page,size:10)
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text("最近批阅").font(.title2.bold())
+                FolioTitle("批","最近批阅")
                 Spacer()
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
             }

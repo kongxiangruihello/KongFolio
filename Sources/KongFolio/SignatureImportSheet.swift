@@ -38,7 +38,7 @@ struct SignatureImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("导入图片签名").font(.title3.bold())
+            FolioTitle("签","导入图片签名")
             PanelRow {
                 Button("选择图片…") { choose() }
                 Button("从剪贴板粘贴") { paste() }

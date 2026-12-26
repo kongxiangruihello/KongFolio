@@ -17,7 +17,7 @@ struct CropSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(workspace.cropAutoPreview ? "清除空白边" : "裁剪页面").font(.title2.bold())
+            Text(workspace.cropAutoPreview ? "清除空白边" : "裁剪页面").font(FolioAppearance.panelTitle)
             HStack(alignment: .top, spacing: 18) {
                 preview
                 VStack(alignment: .leading, spacing: 8) {

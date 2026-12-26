@@ -203,7 +203,7 @@ struct ReadingSourceReviewSheet: View {
             HSplitView {
                 ScrollView {
                     VStack(alignment:.leading,spacing:8) {
-                        Text(request.citation.title).font(.title3.bold()).textSelection(.enabled)
+                        Text(request.citation.title).font(FolioAppearance.panelTitle).textSelection(.enabled)
                         Text(request.citation.source.fileName)
                         Text("记录时 PDF 第 \((request.citation.tracking?.capturedPage ?? request.citation.source.page)+1) 页")
                         if let label = request.citation.tracking?.capturedPageLabel { Text("原印刷页码 "+label) }

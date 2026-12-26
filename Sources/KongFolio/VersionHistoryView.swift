@@ -20,7 +20,7 @@ struct VersionHistoryView: View {
     struct Loaded { var before:Data;var after:Data;var rows:[PageDifference] }
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("保存历史、比较与恢复").font(.title2.bold())
+            Text("保存历史、比较与恢复").font(FolioAppearance.panelTitle)
             Text(workspace.displayPath ?? "").font(.caption).textSelection(.enabled)
             HStack {
                 Picker("历史版本",selection:$selected) {
