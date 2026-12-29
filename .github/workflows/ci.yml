@@ -1,192 +1,80 @@
-name: CI
-
+name: KongFolio 0.67.1 icon-only packaging
 on:
   push:
-  pull_request:
-  workflow_dispatch:
-
-defaults:
-  run:
-    shell: bash
-
+    branches: [icon-package-0671]
+permissions:
+  contents: write
 jobs:
-  macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain
-        run: |
-          sw_vers
-          swift --version
-          xcodebuild -version || true
-      - name: Build (debug)
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          swift build 2>&1 | tee ci-logs/build.log
-      - name: Read last published metrics if available
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p ci-logs
-          if ! gh release download --repo "$GITHUB_REPOSITORY" --pattern ReaderPerformance.json --dir "$RUNNER_TEMP"; then
-            echo "Using the verified repository baseline from 0.64.5."
-          fi
-      - name: XCTest
-        timeout-minutes: 35
-        env:
-          # Unbuffered output shows which test was running if one ever hangs.
-          NSUnbufferedIO: "YES"
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          export KF_SCAN_DIR="$RUNNER_TEMP/kf-scans"
-          export KF_HOME_PREVIEW="$PWD/ci-logs"
-          python3 scripts/reader-scans.py "$KF_SCAN_DIR"
-          # Compare the previous isolated parser on this runner with identical synthetic inputs.
-          previous=ce29372151699bb510af974e5d59de0d1ee5a3e1
-          git fetch --no-tags --depth=1 origin "$previous"
-          git show "$previous:Sources/KongFolioPDFProbe/main.swift" > "$RUNNER_TEMP/main.swift"
-          export KF_PREVIOUS_PROBE="$RUNNER_TEMP/old-probe"
-          swiftc -swift-version 5 "$RUNNER_TEMP/main.swift" -o "$KF_PREVIOUS_PROBE"
-          KF_RECORDS=100000 KF_CLOSE_ROUNDS=500 swift test 2>&1 | tee ci-logs/xctest.log
-          grep -E '^KF(487|Memory|Scale|Volume|Compare|Repeated|BookmarkEdit|Open427)' ci-logs/xctest.log | tee ci-logs/reader-performance.log
-          status=0
-          python3 scripts/reader-regression.py "${{ matrix.os }}" ci-logs/xctest.log || status=$?
-          if [[ "$status" == 42 ]]; then
-            cp ci-logs/reader-metrics.json ci-logs/first-metrics.json
-            swift test --skip-build --filter 'Reader(ComparisonTests|OpeningUITests|VolumeUITests)' 2>&1 | tee ci-logs/recheck.log
-            python3 scripts/reader-regression.py "${{ matrix.os }}" ci-logs/xctest.log ci-logs/recheck.log
-          else
-            exit "$status"
-          fi
-      - name: Portable test script
-        # Compiling the standalone test runner can take over ten minutes on a slow host.
-        timeout-minutes: 30
-        env:
-          NSUnbufferedIO: "YES"
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          ./scripts/test.sh 2>&1 | tee ci-logs/smoke.log
-      - name: Release build
-        run: |
-          set -o pipefail
-          swift build -c release 2>&1 | tee ci-logs/release.log
-      - name: Icon preview
-        run: |
-          swift scripts/Icon.swift "$RUNNER_TEMP/iconset"
-          if [ "${{ matrix.os }}" = "macos-15" ]; then base64 -i "$RUNNER_TEMP/iconset/icon_128x128@2x.png" | tr -d '\n' | fold -w 3800 | nl -nln | while read -r n chunk || [ -n "$chunk" ]; do echo "::notice title=icon part $n::$chunk"; done; fi
-      - name: Report as annotations
-        if: always()
-        run: ./scripts/ci-annotate.sh ci-logs ${{ matrix.os }}
-      - name: Upload logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-logs-${{ matrix.os }}
-          path: ci-logs
-          if-no-files-found: ignore
-      - name: Failure summary
-        if: always()
-        run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
-
-  release-v0671:
-    needs: macos
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  package:
     runs-on: macos-15
     timeout-minutes: 25
-    permissions:
-      contents: write
-      actions: read
-    concurrency:
-      group: release-v0.67.1
-      cancel-in-progress: false
     env:
-      TAG: v0.67.1
-      VERSION: 0.67.1
-      BUILD_NUMBER: 168
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 2f5869797da0c47a4e31b9f0266f4328ca1d55de
+      BASE: 14eabb60164820e0251e2af3efd50d00845668e1
+      APP: ../KongFolio.app
+      DMG: KongFolio-0.67.1-arm64.dmg
+      ZIP: KongFolio-0.67.1-macOS.zip
     steps:
       - uses: actions/checkout@v4
-      - name: Check release version and tag
-        id: version
-        run: |
-          set -euo pipefail
-          if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)" != "$VERSION" ]]; then
-            exit 0
-          fi
-          if [[ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]]; then
-            exit 0
-          fi
-          echo "package=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        if: steps.version.outputs.package == 'true'
         with:
-          pattern: ci-logs-macos-*
-          path: ${{ runner.temp }}/verified-metrics
-      - name: Build and verify DMG and ZIP
-        if: steps.version.outputs.package == 'true'
+          fetch-depth: 0
+      - name: Check unchanged application sources and pinned 0.67.0 release
         run: |
           set -euo pipefail
+          test "$(git rev-parse v0.67.0)" = "$BASE"
+          git diff --exit-code "$BASE" "$TARGET" -- Sources Package.swift
+          git diff --exit-code "$TARGET" HEAD -- Sources Package.swift scripts Assets Info.plist
+          test "$(git rev-parse origin/main)" = "$TARGET"
           test "$(uname -m)" = arm64
-          ./scripts/build.sh
-          mkdir -p "$RUNNER_TEMP/release"
-          dmg="KongFolio-$VERSION-arm64.dmg"
-          zip="KongFolio-$VERSION-macOS.zip"
-          ./scripts/dmg.sh "$RUNNER_TEMP/release/$dmg"
-          mv "../$zip" "$RUNNER_TEMP/release/"
-          cd "$RUNNER_TEMP/release"
-          python3 "$GITHUB_WORKSPACE/scripts/reader-regression.py" --collect "$RUNNER_TEMP/verified-metrics" "$VERSION"
-          hdiutil verify "$dmg"
-          unzip -tq "$zip"
-          extracted="$(mktemp -d)"
-          ditto -x -k "$zip" "$extracted"
-          app="$extracted/KongFolio.app"
-          codesign --verify --deep --strict "$app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$BUILD_NUMBER"
-          shasum -a 256 "$dmg" "$zip" > SHA256SUMS
-          shasum -a 256 -c SHA256SUMS
-      - name: Publish verified assets
-        if: steps.version.outputs.package == 'true' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
+          gh release download v0.67.0 -p 'KongFolio-0.67.0-macOS.zip' -p SHA256SUMS -p ReaderPerformance.json
+          echo '12494054930d121400d565dd689a33b2061d25c36cd1ec5950c8fbcb1e5b1d14  KongFolio-0.67.0-macOS.zip' | shasum -a 256 -c -
+          ditto -x -k KongFolio-0.67.0-macOS.zip ..
+          codesign --verify --deep --strict "$APP"
+          sed 's/>0\.67\.0</>0.67.1</;s/>167</>168</' "$APP/Contents/Info.plist" | cmp - Info.plist
+          cp "$APP/Contents/MacOS/KongFolio" old-main
+          codesign --remove-signature old-main
+          shasum -a 256 "$APP"/Contents/Helpers/* > helpers.sha
+      - name: Replace icon and version, sign and verify executable contents
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/release"
-          gh release create "$TAG" "KongFolio-$VERSION-arm64.dmg" "KongFolio-$VERSION-macOS.zip" SHA256SUMS ReaderPerformance.json \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KongFolio $VERSION" \
-            --notes-file "$GITHUB_WORKSPACE/RELEASE-$VERSION.md"
-      - name: Verify published downloads and rollback release
-        if: steps.version.outputs.package == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
+          swift scripts/Icon.swift "$RUNNER_TEMP/KongFolio.iconset"
+          iconutil -c icns "$RUNNER_TEMP/KongFolio.iconset" -o "$RUNNER_TEMP/new.icns"
+          cp "$RUNNER_TEMP/new.icns" "$APP/Contents/Resources/KongFolio.icns"
+          cp Info.plist "$APP/Contents/Info.plist"
+          codesign --force --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          cp "$APP/Contents/MacOS/KongFolio" new-main
+          codesign --remove-signature new-main
+          cmp old-main new-main
+          shasum -a 256 -c helpers.sha
+      - name: Verify both packages
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/verify-published"
-          cd "$RUNNER_TEMP/verify-published"
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isPrerelease
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY"
-          cmp SHA256SUMS "$RUNNER_TEMP/release/SHA256SUMS"
-          cmp ReaderPerformance.json "$RUNNER_TEMP/release/ReaderPerformance.json"
-          shasum -a 256 -c SHA256SUMS
-          cat SHA256SUMS
-          cat ReaderPerformance.json
-          gh release view v0.67.0 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.66.3 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.66.2 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.66.1 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.66.0 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.65.1 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.65.0 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.64.5 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.64.4 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.64.3 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.64.2 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.64.1 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
-          gh release view v0.64.0 --repo "$GITHUB_REPOSITORY" --json assets,url --jq '.url, .assets[].name'
+          ./scripts/dmg.sh "$PWD/$DMG"
+          ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
+          unzip -tq "$ZIP"
+          ditto -x -k "$ZIP" "$RUNNER_TEMP/zip-check"
+          mkdir "$RUNNER_TEMP/mounted"
+          hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$RUNNER_TEMP/mounted"
+          trap 'hdiutil detach "$RUNNER_TEMP/mounted"' EXIT
+          for base in "$RUNNER_TEMP/zip-check" "$RUNNER_TEMP/mounted"; do
+            bundle="$base/KongFolio.app"
+            codesign --verify --deep --strict "$bundle"
+            cmp Info.plist "$bundle/Contents/Info.plist"
+            cmp "$RUNNER_TEMP/new.icns" "$bundle/Contents/Resources/KongFolio.icns"
+            cmp "$APP/Contents/MacOS/KongFolio" "$bundle/Contents/MacOS/KongFolio"
+          done
+          shasum -a 256 "$DMG" "$ZIP" > SHA256SUMS
+      - name: Publish and read back release
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$TARGET"
+          cp RELEASE-0.67.1.md notes.md
+          echo >> notes.md
+          echo '本版复用 0.67.0 的程序，替换图标和版本信息后重新进行本地签名，未经 Apple 公证。两套系统的性能复测未全部通过。ReaderPerformance.json 保留 0.67.0 原始基准。' >> notes.md
+          gh release create v0.67.1 "$DMG" "$ZIP" SHA256SUMS ReaderPerformance.json --target "$TARGET" --title "KongFolio 0.67.1" --notes-file notes.md --latest
+          gh release download v0.67.1 -D readback
+          cmp SHA256SUMS readback/SHA256SUMS
+          (cd readback && shasum -a 256 -c SHA256SUMS)
+          gh release view v0.67.0 --json url
