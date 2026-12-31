@@ -50,7 +50,7 @@ struct ReadingHistorySheet: View {
                     .background(ShelfInk.seal, in: RoundedRectangle(cornerRadius: 4))
                     .overlay { RoundedRectangle(cornerRadius: 3).inset(by: 2).stroke(.white.opacity(0.78)) }
                     .accessibilityHidden(true)
-                Text("个人书架与阅读记录").font(ShelfInk.title).lineLimit(1).minimumScaleFactor(0.8)
+                Text(store.showingFavorites ? "我的收藏" : "个人书架与阅读记录").font(ShelfInk.title).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 Button("完成") { store.showReadingHistory = false }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.cancelAction)
@@ -63,11 +63,13 @@ struct ReadingHistorySheet: View {
                         }
                     }
                 }
-            HStack(spacing: 16) {
-                ForEach(ReadingHistoryPage.allCases) { destination in
-                    navigationButton(destination)
-                }
-            }.padding(.horizontal, 16)
+            if !store.showingFavorites {
+                HStack(spacing: 16) {
+                    ForEach(ReadingHistoryPage.allCases) { destination in
+                        navigationButton(destination)
+                    }
+                }.padding(.horizontal, 16)
+            }
             Divider()
             pageContent
                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
@@ -102,6 +104,14 @@ struct ReadingHistorySheet: View {
     }
 
     @ViewBuilder private var pageContent: some View {
+        if store.showingFavorites {
+            BookLibraryView(store:store,library:store.library,favoritesOnly:true)
+        } else {
+            historyContent
+        }
+    }
+
+    @ViewBuilder private var historyContent: some View {
         switch page {
         case .bookshelf:
             BookLibraryView(store:store,library:store.library)

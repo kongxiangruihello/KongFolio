@@ -5,6 +5,41 @@ import XCTest
 @testable import KongFolio
 
 final class ShelfAppearanceTests: XCTestCase {
+    @MainActor func testFavoritesAreLiveAndLeaveTheShelfIntact() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store = WorkspaceStore(storage:root.appendingPathComponent("Library"))
+        let files = ["甲.pdf","乙.pdf"].map { root.appendingPathComponent($0) }
+        let document = PDFDocument()
+        document.insert(PDFPage(),at:0)
+        let data = try XCTUnwrap(document.dataRepresentation())
+        for url in files { try data.write(to:url) }
+        try store.library.add(files)
+        store.libraryTab = ReadingHistoryPage.history.rawValue
+        store.openFavorites()
+        XCTAssertTrue(store.showReadingHistory && store.showingFavorites)
+        let view = BookLibraryView(store:store,library:store.library,favoritesOnly:true)
+        XCTAssertTrue(view.catalogBooks.isEmpty)
+        try await store.library.setDocumentFavorite(true,url:files[0])
+        XCTAssertEqual(view.catalogBooks.map { URL(fileURLWithPath:$0.path).lastPathComponent },["甲.pdf"])
+        let defaults = try XCTUnwrap(UserDefaults(suiteName:UUID().uuidString))
+        defaults.set("乙",forKey:"KongFolio.shelf.query")
+        for width in [360,680,1102] {
+            let host = NSHostingView(rootView:view.defaultAppStorage(defaults)
+                .frame(width:CGFloat(width),height:580))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(host.fittingSize.width,CGFloat(width),accuracy:1)
+        }
+        XCTAssertEqual(defaults.string(forKey:"KongFolio.shelf.query"),"乙")
+        try await store.library.setDocumentFavorite(false,url:files[0])
+        XCTAssertTrue(view.catalogBooks.isEmpty)
+        XCTAssertEqual(store.library.books.count,2)
+        store.showReadingHistory = false
+        XCTAssertFalse(store.showingFavorites)
+        XCTAssertEqual(store.libraryTab,ReadingHistoryPage.history.rawValue)
+    }
+
     @MainActor func testShelfLayoutWithLongTitle() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)

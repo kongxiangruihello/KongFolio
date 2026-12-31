@@ -37,7 +37,26 @@ struct BookLibraryView: View {
         nonmutating set { focusedKey = newValue?.uuidString ?? "" }
     }
 
-    init(store:WorkspaceStore,library:BookLibrary) {
+    private let favoritesOnly: Bool
+    var catalogBooks: [LibraryBook] {
+        favoritesOnly ? library.books.filter(\.favorite) : library.books
+    }
+
+    init(store:WorkspaceStore,library:BookLibrary,favoritesOnly:Bool = false) {
+        self.favoritesOnly = favoritesOnly
+        if favoritesOnly {
+            _sort = AppStorage(wrappedValue:ShelfSort.recent, "KongFolio.favorites.sort")
+            _grid = AppStorage(wrappedValue:false, "KongFolio.favorites.grid")
+            _pageSize = AppStorage(wrappedValue:20, "KongFolio.favorites.pageSize")
+            _page = AppStorage(wrappedValue:0, "KongFolio.favorites.page")
+            _scope = AppStorage(wrappedValue:"all", "KongFolio.favorites.scope")
+            _query = AppStorage(wrappedValue:"", "KongFolio.favorites.query")
+            _focusedKey = AppStorage(wrappedValue:"", "KongFolio.favorites.focused")
+            _filterYear = AppStorage(wrappedValue:"", "KongFolio.favorites.year")
+            _filterPeriodical = AppStorage(wrappedValue:"", "KongFolio.favorites.periodical")
+            _filterStatus = AppStorage(wrappedValue:"", "KongFolio.favorites.status")
+            _filterExcerpts = AppStorage(wrappedValue:false, "KongFolio.favorites.withExcerpts")
+        }
         self.store = store
         self.library = library
         _journal = ObservedObject(wrappedValue:store.journal)
@@ -79,7 +98,7 @@ struct BookLibraryView: View {
     private var size: Int { pageSize == 50 ? 50 : 20 }
     private var topic: String? { scope.hasPrefix("topic:") ? String(scope.dropFirst(6)) : nil }
     private var periodical: String? { scope.hasPrefix("periodical:") ? String(scope.dropFirst(11)) : nil }
-    private var heading: String { topic ?? periodical ?? builtIn.first(where:{$0.0 == scope})?.1 ?? "全部书籍" }
+    private var heading: String { favoritesOnly ? "我的收藏" : topic ?? periodical ?? builtIn.first(where:{$0.0 == scope})?.1 ?? "全部书籍" }
     private var periodicals: [String] {
         var known = Set<String>()
         return library.books.map{$0.issueMetadata.periodical}.filter { !$0.isEmpty && known.insert(ShelfText.key($0)).inserted }
@@ -89,7 +108,7 @@ struct BookLibraryView: View {
 
     private var filtered: [LibraryBook] {
         let query = matchedQuery.trimmingCharacters(in:.whitespacesAndNewlines)
-        let source = scope == "queue" ? library.readingQueue : library.books
+        let source = favoritesOnly ? catalogBooks : (scope == "queue" ? library.readingQueue : library.books)
         let titleKey = ShelfText.key(periodical ?? "")
         let filterKey = ShelfText.key(filterPeriodical)
         let yearKey = ShelfIssueKey.component(filterYear,suffix:"年")
@@ -123,25 +142,29 @@ struct BookLibraryView: View {
         let books = filtered
         let pagination = ReadingPagination(total:books.count,page:page,size:size)
         let visible = Array(books.dropFirst(pagination.range.lowerBound).prefix(size))
-        let recent = scope == "all" && matchedQuery.isEmpty && !filtering ? ShelfBrowse.recent(library.books,progress:progress) : []
+        let recent = scope == "all" && matchedQuery.isEmpty && !filtering ? ShelfBrowse.recent(catalogBooks,progress:progress) : []
         let checkPaths = Array(Set((visible + recent).map(\.path))).sorted()
-        let allPaths = library.books.map(\.path)
+        let allPaths = catalogBooks.map(\.path)
         let layout = shelfLayout(books,visible:visible,recent:recent,pagination:pagination)
         let observed = observeShelf(layout,allPaths:allPaths,checkPaths:checkPaths)
             .onChange(of:pagination.last) { _,last in if page > last { page = last } }
         return fileDialogs(recordDialogs(observed))
-            .dropDestination(for:URL.self) { urls,_ in acceptDrop(urls) }
+            .onChange(of:allPaths) { _,_ in
+                if favoritesOnly { selected.formIntersection(catalogBooks.map(\.id)) }
+            }
+            .dropDestination(for:URL.self) { urls,_ in !favoritesOnly && acceptDrop(urls) }
     }
 
     private func shelfLayout(_ books:[LibraryBook],visible:[LibraryBook],recent:[LibraryBook],
                              pagination:ReadingPagination) -> some View {
         GeometryReader { geometry in
             HStack(spacing:0) {
-                if geometry.size.width >= 720 { sidebar;Divider() }
+                if !favoritesOnly && geometry.size.width >= 720 { sidebar;Divider() }
                 VStack(alignment:.leading,spacing:9) {
+                    if favoritesOnly { favoriteNavigation }
                     toolbar(books)
                     if !recent.isEmpty { continueReading(recent) }
-                    if geometry.size.width < 720 { scopeMenu }
+                    if !favoritesOnly && geometry.size.width < 720 { scopeMenu }
                     let detail = visible.first { $0.id == focused }
                     let wide = geometry.size.width >= 940
                     if !wide, let detail {
@@ -220,7 +243,10 @@ struct BookLibraryView: View {
             Button(renamedTopic == nil ? "创建" : "保存") {
                 perform {
                     if let renamedTopic, let name = try library.updateShelfTopic(renamedTopic,replacement:topicName) { scope = "topic:"+name }
-                    else { scope = "topic:"+(try library.addShelfTopic(topicName,adding:topicBooks)) }
+                    else {
+                        let name = try library.addShelfTopic(topicName,adding:topicBooks)
+                        if !favoritesOnly { scope = "topic:"+name }
+                    }
                 }
             }
         }
@@ -241,7 +267,7 @@ struct BookLibraryView: View {
             ShelfImportReview(request:request,existing:library.books) { drafts in add(drafts.map(\.url),drafts:drafts) }
         }
         .sheet(isPresented:$showFiles) {
-            ShelfFileIssues(books:library.books,progress:progress) { book in relink(book) }
+            ShelfFileIssues(books:catalogBooks,progress:progress) { book in relink(book) }
         }
         .sheet(item:$sourceNavigator.review,onDismiss:{sourceNavigator.cancel()}) {
             ReadingSourceReviewSheet(request:$0,navigator:sourceNavigator,store:store).id($0.id)
@@ -330,20 +356,51 @@ struct BookLibraryView: View {
         } label: { Label(heading,appIcon:"line.3.horizontal.decrease") }
     }
 
+    private var favoriteNavigation: some View {
+        HStack(spacing:12) {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:16) {
+                    favoriteTab("", "全部收藏", "star.fill")
+                    ForEach(ShelfReadingStatus.allCases) { status in
+                        favoriteTab(status.rawValue, status.title, status.symbol)
+                    }
+                }
+            }.frame(height:34)
+            if let workspace = store.commandWorkspace, workspace.count > 0 {
+                PDFFavoriteButton(workspace:workspace,library:library)
+                    .id(workspace.id).fixedSize()
+            }
+        }
+    }
+
+    private func favoriteTab(_ value:String,_ title:String,_ symbol:String) -> some View {
+        let active = filterStatus == value
+        return Button { filterStatus = value } label: {
+            Label(title,appIcon:symbol).fixedSize().frame(height:32)
+                .fontWeight(active ? .semibold : .regular)
+                .foregroundStyle(active ? ink : Color.secondary)
+                .overlay(alignment:.bottom) {
+                    Rectangle().fill(active ? ink : Color.clear).frame(height:2)
+                }
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+    }
+
     private func toolbar(_ books:[LibraryBook]) -> some View {
         VStack(alignment:.leading,spacing:8) {
             HStack {
                 ShelfSearch(prompt:"搜索书名、刊名、期次或标签",query:$query)
-                Menu {
-                    Button("添加书籍…") { ShelfChooser.open(title:"添加到个人书架",multiple:true,action:previewImport) }
-                    Button("添加当前 PDF") {
-                        guard let url = store.currentPDFForShelf else { return }
-                        store.commandWorkspace?.saveReadingRecord()
-                        add([url],bibliography:store.commandWorkspace?.bibliography)
-                    }.disabled(store.currentPDFForShelf == nil)
-                    Button("恢复旧版或已移出的书籍…") { pending = true }
-                        .disabled((library.catalog.pendingBooks ?? []).isEmpty)
-                } label: { Label("添加",appIcon:"plus") }.fixedSize().disabled(addition.busy)
+                if !favoritesOnly {
+                    Menu {
+                        Button("添加书籍…") { ShelfChooser.open(title:"添加到个人书架",multiple:true,action:previewImport) }
+                        Button("添加当前 PDF") {
+                            guard let url = store.currentPDFForShelf else { return }
+                            store.commandWorkspace?.saveReadingRecord()
+                            add([url],bibliography:store.commandWorkspace?.bibliography)
+                        }.disabled(store.currentPDFForShelf == nil)
+                        Button("恢复旧版或已移出的书籍…") { pending = true }
+                            .disabled((library.catalog.pendingBooks ?? []).isEmpty)
+                    } label: { Label("添加",appIcon:"plus") }.fixedSize().disabled(addition.busy)
+                }
                 Picker("视图",selection:$grid) {
                     AppIcon("list.bullet").accessibilityLabel("列表").tag(false)
                     AppIcon("square.grid.2x2").accessibilityLabel("封面").tag(true)
@@ -363,7 +420,7 @@ struct BookLibraryView: View {
                     }.fixedSize()
                 }
                 Button(filtering ? "筛选已启用" : "筛选") { showFilters.toggle() }.popover(isPresented:$showFilters) { filtersPopover }
-                Button("需要处理的文件…") { showFiles = true }.disabled(library.books.isEmpty)
+                Button("需要处理的文件…") { showFiles = true }.disabled(catalogBooks.isEmpty)
                 Spacer(minLength:0)
                 if !selected.isEmpty {
                     Menu("已选 \(selected.count) 本") {
@@ -381,7 +438,7 @@ struct BookLibraryView: View {
                     }
                 }.fixedSize().disabled(books.isEmpty)
                 Button("搜索 PDF 正文…") {
-                    search(selected.isEmpty ? books : library.books.filter{selected.contains($0.id)})
+                    search(selected.isEmpty ? books : catalogBooks.filter{selected.contains($0.id)})
                 }.disabled(books.isEmpty && selected.isEmpty || store.folderSearch.running)
             }.buttonStyle(.borderless).controlSize(.small)
         }
@@ -489,7 +546,7 @@ struct BookLibraryView: View {
 
     private var filtersPopover: some View {
         VStack(alignment:.leading,spacing:10) {
-            Text("书架筛选").font(.headline)
+            Text(favoritesOnly ? "收藏筛选" : "书架筛选").font(.headline)
             TextField("年代",text:$filterYear)
             TextField("刊名",text:$filterPeriodical)
             Picker("阅读状态",selection:$filterStatus) {
@@ -499,7 +556,9 @@ struct BookLibraryView: View {
             Toggle("仅显示已有摘录的书",isOn:$filterExcerpts)
             HStack {
                 Button("清空") { filterYear = "";filterPeriodical = "";filterStatus = "";filterExcerpts = false }
-                Button("保存为常用筛选…") { showFilters = false;filterTitle = "";saveFilter = true }
+                if !favoritesOnly {
+                    Button("保存为常用筛选…") { showFilters = false;filterTitle = "";saveFilter = true }
+                }
             }
         }.padding(16).frame(width:295)
     }
@@ -587,9 +646,23 @@ struct BookLibraryView: View {
     @ViewBuilder private func collection(_ books:[LibraryBook]) -> some View {
         if books.isEmpty {
             VStack(spacing:8) {
-                AppIcon("books.vertical").font(.largeTitle).foregroundStyle(.secondary)
-                Text(library.books.isEmpty ? "书架为空" : "没有匹配的书籍").font(.headline)
-                if library.books.isEmpty { Text("通过「添加」或从访达拖入文献。").foregroundStyle(.secondary) }
+                if !favoritesOnly {
+                    AppIcon("books.vertical").font(.largeTitle).foregroundStyle(.secondary)
+                    Text(library.books.isEmpty ? "书架为空" : "没有匹配的书籍").font(.headline)
+                    if library.books.isEmpty { Text("通过「添加」或从访达拖入文献。").foregroundStyle(.secondary) }
+                } else {
+                    Image(systemName:"star").font(.largeTitle).foregroundStyle(ink)
+                    Text(catalogBooks.isEmpty ? "暂无收藏" : "没有匹配的收藏").font(.headline)
+                    if catalogBooks.isEmpty {
+                        Text("在个人书架中右键选择「收藏」，或打开 PDF 后点击星标，选择「收藏当前文献」。")
+                            .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                    } else {
+                        Button("显示全部收藏") {
+                            query = "";matchedQuery = "";filterStatus = "";filterYear = ""
+                            filterPeriodical = "";filterExcerpts = false;scope = "all";page = 0
+                        }
+                    }
+                }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         } else if scope == "queue" {
             queueRows(books)
@@ -791,8 +864,12 @@ struct BookLibraryView: View {
                 }
             }
         }
-        Button(ids.count == 1 ? "移出书架" : "移出所选书籍",role:.destructive) {
-            perform { try library.removeBooks(ids);selected.subtract(ids);message = "已移出 \(ids.count) 本书籍" }
+        if !favoritesOnly {
+            Button(ids.count == 1 ? "移出书架" : "移出所选书籍",role:.destructive) {
+                perform { try library.removeBooks(ids);selected.subtract(ids);message = "已移出 \(ids.count) 本书籍" }
+            }
+        } else if ids.count > 1 {
+            Button("取消所选收藏") { change(ids,"取消收藏") { $0.favorite = false } }
         }
     }
 

@@ -99,7 +99,16 @@ import UniformTypeIdentifiers
     let homeReadingPreparation = HomeReadingPreparation()
     @Published var homePinnedFolders: [HomePinnedFolder]
     @Published var homeSearchRequest: HomeSearchRequest?
-    @Published var showReadingHistory = false
+    @Published private(set) var showingFavorites = false
+    @Published var showReadingHistory = false {
+        didSet { if !showReadingHistory && showingFavorites { showingFavorites = false } }
+    }
+
+    func openFavorites() {
+        showingFavorites = true
+        showReadingHistory = true
+    }
+
     @Published var libraryTab = ReadingHistoryPage.bookshelf.rawValue
     @Published var showHistorySettings = false
     @Published var notebookBook: LibraryBook?
