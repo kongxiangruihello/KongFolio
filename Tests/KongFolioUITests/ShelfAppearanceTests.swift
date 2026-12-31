@@ -13,9 +13,13 @@ final class ShelfAppearanceTests: XCTestCase {
         let files = ["甲.pdf","乙.pdf"].map { root.appendingPathComponent($0) }
         let document = PDFDocument()
         document.insert(PDFPage(),at:0)
-        let data = try XCTUnwrap(document.dataRepresentation())
-        for url in files { try data.write(to:url) }
+        // The shelf deduplicates by content. Use distinct one- and two-page PDFs.
+        try XCTUnwrap(document.dataRepresentation()).write(to:files[0])
+        document.insert(PDFPage(),at:1)
+        try XCTUnwrap(document.dataRepresentation()).write(to:files[1])
         try store.library.add(files)
+        let original = Set(store.library.books.map(\.id))
+        XCTAssertEqual(original.count,2)
         store.libraryTab = ReadingHistoryPage.history.rawValue
         store.openFavorites()
         XCTAssertTrue(store.showReadingHistory && store.showingFavorites)
@@ -34,7 +38,7 @@ final class ShelfAppearanceTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey:"KongFolio.shelf.query"),"乙")
         try await store.library.setDocumentFavorite(false,url:files[0])
         XCTAssertTrue(view.catalogBooks.isEmpty)
-        XCTAssertEqual(store.library.books.count,2)
+        XCTAssertEqual(Set(store.library.books.map(\.id)),original)
         store.showReadingHistory = false
         XCTAssertFalse(store.showingFavorites)
         XCTAssertEqual(store.libraryTab,ReadingHistoryPage.history.rawValue)
