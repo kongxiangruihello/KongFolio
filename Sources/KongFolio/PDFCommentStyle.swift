@@ -36,9 +36,9 @@ struct PDFCommentStyle: Codable, Equatable {
     var width: Int = 220
     var height: Int = 88
     var automaticHeight = true
-    var frame: Frame = .solid
-    var textColor: UInt32 = 0x1A2638
-    var backgroundColor: UInt32 = 0xE8F2FF
+    var frame: Frame = .none
+    var textColor: UInt32 = 0x263833
+    var backgroundColor: UInt32 = 0xFFF7DC
     var transparent = false
 
     var font: NSFont {

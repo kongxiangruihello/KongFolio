@@ -555,7 +555,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         editor.textView.cancel = { [weak self] in self?.dismissCommentEditor() }
         editor.onTextChange = { [weak self] in self?.positionCommentEditor() }
         editor.moveHandle.onDrag = { [weak self] in self?.adjustCommentEditor($0, from: $1, by: $2) }
-        editor.resizeHandle.onDrag = editor.moveHandle.onDrag
+        for handle in editor.resizeHandles { handle.onDrag = editor.moveHandle.onDrag }
         commentEditor = editor
         addSubview(editor, positioned: .above, relativeTo: nil)
         positionCommentEditor()
@@ -577,8 +577,8 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         guard !editor.isHidden else { return }
         let available = bounds.insetBy(dx: 4, dy: 4)
         guard available.width > 0, available.height > 0 else { return }
-        let width = min(max(140, card.width), available.width)
-        let height = min(max(64, card.height), available.height)
+        let width = min(max(106, card.width), available.width)
+        let height = min(max(60, card.height), available.height)
         let x = min(max(available.minX, card.minX), available.maxX - width)
         let top = min(max(available.minY + height, card.maxY), available.maxY)
         let frame = CGRect(x: x, y: top - height, width: width, height: height)
@@ -612,22 +612,36 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
             let x = min(max(area.minX, frame.minX + delta.x), max(area.minX, area.maxX - max(width, frame.width)))
             let top = min(max(area.minY + min(area.height, max(height, frame.height)), frame.maxY + delta.y), area.maxY)
             requested = CGRect(x: x, y: top - height, width: width, height: height)
-        case .resize:
-            let x = min(max(area.minX, frame.minX), area.maxX)
-            let top = min(max(area.minY, frame.maxY), area.maxY)
-            let maxWidth = area.maxX - x
-            let maxHeight = top - area.minY
-            guard maxWidth > 0, maxHeight > 0 else { return }
-            let width = min(max(140, frame.width + delta.x), maxWidth)
-            let height = min(max(64, frame.height - delta.y), maxHeight)
-            requested = CGRect(x: x, y: top - height, width: width, height: height)
+        default:
+            let minimum = convert(CGRect(x: 0, y: 0, width: 80, height: 28), from: draft.page).size
+            let maximum = convert(CGRect(x: 0, y: 0, width: 1200, height: 1200), from: draft.page).size
+            requested = operation.resized(frame, by: delta, in: area,
+                minimum: CGSize(width: max(106, minimum.width), height: max(60, minimum.height)),
+                maximum: maximum)
         }
-        let pageRect = convert(requested, to: draft.page)
+        guard !requested.isEmpty else { return }
+        var pageRect = convert(requested, to: draft.page)
+        if operation != .move {
+            // The editor includes controls. Never save its extra space on an untouched axis.
+            let sideways = draft.page.rotation % 180 != 0
+            let changesWidth = sideways ? operation.vertical : operation.horizontal
+            let changesHeight = sideways ? operation.horizontal : operation.vertical
+            let card = PDFInlineComment.cardBounds(for: editor.content, anchor: draft.anchor, on: draft.page,
+                                                    style: style, existing: draft.existing, position: draft.position)
+            if changesWidth {
+                style.width = Int(pageRect.width.rounded())
+            } else {
+                pageRect.origin.x = card.minX
+            }
+            if changesHeight {
+                style.height = Int(pageRect.height.rounded())
+                style.automaticHeight = false
+            } else {
+                pageRect.origin.y = card.maxY - pageRect.height
+            }
+        }
         draft.position = CGPoint(x: pageRect.minX, y: pageRect.maxY)
-        if operation == .resize {
-            style.width = Int(pageRect.width.rounded())
-            style.height = Int(pageRect.height.rounded())
-            style.automaticHeight = false
+        if operation != .move {
             draft.style = style.normalized
         } else {
             positionCommentEditor()

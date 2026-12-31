@@ -4,6 +4,24 @@ import XCTest
 @testable import KongFolio
 
 final class PDFInlineCommentInteractionTests: XCTestCase {
+    @MainActor func testResizeEdgesKeepOppositeSidesAndRespectLimits() {
+        let original = CGRect(x: 100, y: 100, width: 200, height: 110)
+        let area = CGRect(x: 10, y: 20, width: 420, height: 300)
+        for op in PDFCommentDragHandle.Operation.allCases where op != .move {
+            let delta = CGPoint(x: op.leftEdge ? -500 : 500, y: op.bottomEdge ? -500 : 500)
+            let expanded = op.resized(original, by: delta, in: area, minimum: CGSize(width: 106, height: 60),
+                                      maximum: CGSize(width: 1200, height: 1200))
+            XCTAssertEqual(expanded.minX, op.leftEdge ? area.minX : original.minX)
+            XCTAssertEqual(expanded.maxX, op.rightEdge ? area.maxX : original.maxX)
+            XCTAssertEqual(expanded.minY, op.bottomEdge ? area.minY : original.minY)
+            XCTAssertEqual(expanded.maxY, op.topEdge ? area.maxY : original.maxY)
+            let small = op.resized(original, by: CGPoint(x: -delta.x, y: -delta.y), in: area,
+                                   minimum: CGSize(width: 106, height: 60), maximum: area.size)
+            XCTAssertEqual(small.width, op.horizontal ? 106 : original.width)
+            XCTAssertEqual(small.height, op.vertical ? 60 : original.height)
+        }
+    }
+
     @MainActor func testSingleClickOpensCommentAndEditToolCanStillDragIt() throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -80,6 +98,23 @@ final class PDFInlineCommentInteractionTests: XCTestCase {
             handle.mouseUp(with: try mouse(.leftMouseUp, at: end))
         }
 
+        XCTAssertEqual(input.resizeHandles.count, 8)
+        XCTAssertEqual(input.draft.style.frame, PDFCommentStyle.Frame.none)
+        view.layoutSubtreeIfNeeded()
+        for handle in input.resizeHandles {
+            let point = CGPoint(x: handle.frame.midX, y: handle.frame.midY)
+            XCTAssertTrue(input.hitTest(input.convert(point, to: view)) === handle)
+        }
+        let first = input.frame
+        try drag(input.leftHandle, x: -16, y: 12)
+        XCTAssertTrue(input.draft.style.automaticHeight)
+        XCTAssertEqual(input.frame.maxX, first.maxX, accuracy: 1)
+        XCTAssertGreaterThan(input.frame.width, first.width)
+        try drag(input.topHandle, x: 30, y: 18)
+        XCTAssertFalse(input.draft.style.automaticHeight)
+        XCTAssertEqual(input.frame.minY, first.minY, accuracy: 1)
+        input.topHandle.fitHeight?()
+        XCTAssertTrue(input.draft.style.automaticHeight)
         let start = input.frame
         try drag(input.moveHandle, x: -25, y: 40)
         let moved = input.frame
