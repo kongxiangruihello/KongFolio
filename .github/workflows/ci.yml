@@ -1,105 +1,14 @@
-name: CI
-
+name: Package verified KongFolio 0.68.0
 on:
   push:
-  pull_request:
-  workflow_dispatch:
-
+    branches: [release/package-0.68.0]
 defaults:
   run:
     shell: bash
-
 jobs:
-  macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain
-        run: |
-          sw_vers
-          swift --version
-          xcodebuild -version || true
-      - name: Build (debug)
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          swift build 2>&1 | tee ci-logs/build.log
-      - name: Read last published metrics if available
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p ci-logs
-          if ! gh release download --repo "$GITHUB_REPOSITORY" --pattern ReaderPerformance.json --dir "$RUNNER_TEMP"; then
-            echo "Using the verified repository baseline from 0.64.5."
-          fi
-      - name: XCTest
-        timeout-minutes: 35
-        env:
-          # Unbuffered output shows which test was running if one ever hangs.
-          NSUnbufferedIO: "YES"
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          export KF_SCAN_DIR="$RUNNER_TEMP/kf-scans"
-          export KF_HOME_PREVIEW="$PWD/ci-logs"
-          python3 scripts/reader-scans.py "$KF_SCAN_DIR"
-          # Compare the previous isolated parser on this runner with identical synthetic inputs.
-          previous=ce29372151699bb510af974e5d59de0d1ee5a3e1
-          git fetch --no-tags --depth=1 origin "$previous"
-          git show "$previous:Sources/KongFolioPDFProbe/main.swift" > "$RUNNER_TEMP/main.swift"
-          export KF_PREVIOUS_PROBE="$RUNNER_TEMP/old-probe"
-          swiftc -swift-version 5 "$RUNNER_TEMP/main.swift" -o "$KF_PREVIOUS_PROBE"
-          KF_RECORDS=100000 KF_CLOSE_ROUNDS=500 swift test 2>&1 | tee ci-logs/xctest.log
-          grep -E '^KF(487|Memory|Scale|Volume|Compare|Repeated|BookmarkEdit|Open427)' ci-logs/xctest.log | tee ci-logs/reader-performance.log
-          status=0
-          python3 scripts/reader-regression.py "${{ matrix.os }}" ci-logs/xctest.log || status=$?
-          if [[ "$status" == 42 ]]; then
-            cp ci-logs/reader-metrics.json ci-logs/first-metrics.json
-            swift test --skip-build --filter 'Reader(ComparisonTests|OpeningUITests|VolumeUITests)' 2>&1 | tee ci-logs/recheck.log
-            python3 scripts/reader-regression.py "${{ matrix.os }}" ci-logs/xctest.log ci-logs/recheck.log
-          else
-            exit "$status"
-          fi
-      - name: Portable test script
-        # Compiling the standalone test runner can take over ten minutes on a slow host.
-        timeout-minutes: 30
-        env:
-          NSUnbufferedIO: "YES"
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          ./scripts/test.sh 2>&1 | tee ci-logs/smoke.log
-      - name: Release build
-        run: |
-          set -o pipefail
-          swift build -c release 2>&1 | tee ci-logs/release.log
-      - name: Icon preview
-        run: |
-          swift scripts/Icon.swift "$RUNNER_TEMP/iconset"
-          if [ "${{ matrix.os }}" = "macos-15" ]; then base64 -i "$RUNNER_TEMP/iconset/icon_128x128@2x.png" | tr -d '\n' | fold -w 3800 | nl -nln | while read -r n chunk || [ -n "$chunk" ]; do echo "::notice title=icon part $n::$chunk"; done; fi
-      - name: Report as annotations
-        if: always()
-        run: ./scripts/ci-annotate.sh ci-logs ${{ matrix.os }}
-      - name: Upload logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-logs-${{ matrix.os }}
-          path: ci-logs
-          if-no-files-found: ignore
-      - name: Failure summary
-        if: always()
-        run: ./scripts/ci-summary.sh ci-logs ${{ matrix.os }}
-
   release-v0680:
-    needs: macos
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: macos-15
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/package-0.68.0'
+    runs-on: macos-26
     timeout-minutes: 25
     permissions:
       contents: write
@@ -113,6 +22,20 @@ jobs:
       BUILD_NUMBER: 169
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 8afa57622cc9650e158faa8b743d1f3d21225c11
+      - name: Verify original commit and both macOS jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "8afa57622cc9650e158faa8b743d1f3d21225c11"
+          test "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)" = "8afa57622cc9650e158faa8b743d1f3d21225c11"
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52963076124 --jq .head_sha)" = "8afa57622cc9650e158faa8b743d1f3d21225c11"
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/52963076124/attempts/1/jobs > "$RUNNER_TEMP/jobs.json"
+          for os in macos-15 macos-26; do
+            jq -e --arg name "macos ($os)" 'any(.jobs[]; .name==$name and .conclusion=="success")' "$RUNNER_TEMP/jobs.json"
+          done
       - name: Check release version and tag
         id: version
         run: |
@@ -127,6 +50,8 @@ jobs:
       - uses: actions/download-artifact@v4
         if: steps.version.outputs.package == 'true'
         with:
+          github-token: ${{ github.token }}
+          run-id: 52963076124
           pattern: ci-logs-macos-*
           path: ${{ runner.temp }}/verified-metrics
       - name: Build and verify DMG and ZIP
@@ -153,14 +78,14 @@ jobs:
           shasum -a 256 "$dmg" "$zip" > SHA256SUMS
           shasum -a 256 -c SHA256SUMS
       - name: Publish verified assets
-        if: steps.version.outputs.package == 'true' && github.ref == 'refs/heads/main'
+        if: steps.version.outputs.package == 'true' && github.ref == 'refs/heads/release/package-0.68.0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/release"
           gh release create "$TAG" "KongFolio-$VERSION-arm64.dmg" "KongFolio-$VERSION-macOS.zip" SHA256SUMS ReaderPerformance.json \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KongFolio $VERSION" \
+            --repo "$GITHUB_REPOSITORY" --target "8afa57622cc9650e158faa8b743d1f3d21225c11" --title "KongFolio $VERSION" \
             --notes-file "$GITHUB_WORKSPACE/RELEASE-$VERSION.md"
       - name: Verify published downloads and rollback release
         if: steps.version.outputs.package == 'true'
