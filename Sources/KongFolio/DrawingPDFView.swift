@@ -112,7 +112,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
     private(set) var commentEditor: PDFInlineCommentInput?
     private var commentStyleChanges: AnyCancellable?
     private var pageTextEditor: NSPopover?
-    private var pressedComment: (page: PDFPage, annotation: PDFAnnotation)?
+    private var commentStart: (page: PDFPage, point: CGPoint)?
     private lazy var regionView: NSView = {
         let view = NSView()
         view.wantsLayer = true
@@ -172,7 +172,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         pageTextHighlight = nil
         endSignaturePlacement(); cancelExcerptSelections(); cancelImageExcerptSelections(); hideSelectionToolbar(); clearSourceHighlight(); dismissCommentEditor(); dismissPageTextEditor()
         points.removeAll(); drawingPage = nil; provisional = nil; moving = nil
-        pendingMove.removeAll(); contextSignature = nil; regionStart = nil; regionPage = nil; pressedComment = nil
+        pendingMove.removeAll(); contextSignature = nil; regionStart = nil; regionPage = nil; commentStart = nil
         excerptDragStart = nil; excerptDragSource = nil
         strokePreview.annotation = nil; strokePreview.page = nil
         strokePreview.removeFromSuperview(); regionView.removeFromSuperview(); readingGuide.removeFromSuperview()
@@ -542,7 +542,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
     }
 
     private func openCommentEditor(page: PDFPage, anchor: CGRect, quote: String? = nil,
-                                   existing: PDFAnnotation? = nil, highlight: PDFSelection? = nil) {
+                                   existing: PDFAnnotation? = nil, highlight: PDFSelection? = nil, selectBox: Bool = false) {
         guard commentEditor == nil, let workspace, !workspace.readingLocked, !workspace.busy,
               let window, window.isVisible, document === page.document else { return }
         let visible = convert(existing?.bounds ?? anchor, from: page).intersection(bounds)
@@ -563,8 +563,32 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
             self?.positionCommentEditor(style: style)
         }
         workspace.store?.focus(workspace)
-        workspace.store?.pdfCommentOptionsWorkspaceID = workspace.id
-        window.makeFirstResponder(editor.textView)
+        if commentStart == nil { workspace.store?.pdfCommentOptionsWorkspaceID = workspace.id }
+        if selectBox { editor.selectBox() } else { editor.editText() }
+    }
+
+    private func drawCommentBox(on page: PDFPage, from start: CGPoint, to end: CGPoint, finish: Bool = false) {
+        guard workspace?.tool == .note, workspace?.readingLocked == false,
+              workspace?.busy == false, page.document === document else { return }
+        let anchor = CGRect(x: start.x - 1, y: start.y - 1, width: 2, height: 2)
+        let box = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
+                         width: abs(end.x - start.x), height: abs(end.y - start.y))
+        let drawing = max(box.width, box.height) * scaleFactor >= 4
+        if commentEditor == nil { openCommentEditor(page: page, anchor: anchor) }
+        guard let editor = commentEditor, editor.draft.page === page, editor.draft.existing == nil else { return }
+        let draft = editor.draft
+        var style = draft.style
+        if drawing {
+            style.width = Int(min(1200, box.width).rounded())
+            style.automaticHeight = box.height * scaleFactor < 12
+            if !style.automaticHeight { style.height = Int(min(1200, box.height).rounded()) }
+            draft.position = CGPoint(x: box.minX, y: box.maxY)
+        } else {
+            style = PDFCommentStyle()
+            draft.position = start
+        }
+        draft.style = style.normalized
+        if finish, let workspace { workspace.store?.pdfCommentOptionsWorkspaceID = workspace.id }
     }
 
     private func positionCommentEditor(style: PDFCommentStyle? = nil) {
@@ -577,8 +601,8 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         guard !editor.isHidden else { return }
         let available = bounds.insetBy(dx: 4, dy: 4)
         guard available.width > 0, available.height > 0 else { return }
-        let width = min(max(106, card.width), available.width)
-        let height = min(max(60, card.height), available.height)
+        let width = min(max(84, card.width), available.width)
+        let height = min(max(42, card.height), available.height)
         let x = min(max(available.minX, card.minX), available.maxX - width)
         let top = min(max(available.minY + height, card.maxY), available.maxY)
         let frame = CGRect(x: x, y: top - height, width: width, height: height)
@@ -616,7 +640,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
             let minimum = convert(CGRect(x: 0, y: 0, width: 80, height: 28), from: draft.page).size
             let maximum = convert(CGRect(x: 0, y: 0, width: 1200, height: 1200), from: draft.page).size
             requested = operation.resized(frame, by: delta, in: area,
-                minimum: CGSize(width: max(106, minimum.width), height: max(60, minimum.height)),
+                minimum: CGSize(width: max(84, minimum.width), height: max(42, minimum.height)),
                 maximum: maximum)
         }
         guard !requested.isEmpty else { return }
@@ -674,14 +698,15 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         guard annotation.page === page, let anchor = PDFInlineComment.anchor(of: annotation) else { return }
         let position = convert(event.locationInWindow, from: nil)
         guard annotation.bounds.contains(convert(position, to: page)) else { return }
-        openCommentEditor(page: page, anchor: anchor, existing: annotation)
+        openCommentEditor(page: page, anchor: anchor, existing: annotation, selectBox: event.clickCount < 2)
     }
 
     func dismissCommentEditor() {
         guard let editor = commentEditor else { return }
+        commentStart = nil
         commentStyleChanges = nil
         commentEditor = nil
-        if window?.firstResponder === editor.textView { window?.makeFirstResponder(self) }
+        if window?.firstResponder === editor.textView || window?.firstResponder === editor { window?.makeFirstResponder(self) }
         editor.removeFromSuperview()
         if let workspace, let store = workspace.store, store.pdfCommentOptionsWorkspaceID == workspace.id {
             store.pdfCommentOptionsWorkspaceID = nil
@@ -867,11 +892,12 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
 
     override func mouseDown(with event: NSEvent) {
         pressedPageText = nil
-        pressedComment = nil
+        commentStart = nil
         excerptDragStart = nil
         hideSelectionToolbar()
         if let workspace { workspace.store?.focus(workspace) }
         guard let workspace, !workspace.busy else { super.mouseDown(with: event); return }
+        let wasCommenting = commentEditor != nil
         guard commitCommentEditor() else { return }
         if workspace.isMakingPDF && workspace.previewsCreatedPDF {
             super.mouseDown(with: event)
@@ -904,7 +930,11 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
            let hit = comment(at: point, on: page) {
             if PDFInlineComment.isCard(hit) {
                 if workspace.tool != .edit {
-                    pressedComment = (page, hit)
+                    moving = hit
+                    drawingPage = page
+                    moveStart = point
+                    originalOrigin = hit.bounds.origin
+                    didMove = false
                     return
                 }
             } else {
@@ -942,7 +972,10 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
             originalOrigin = hit?.bounds.origin ?? .zero
             didMove = false
         case .note:
-            openCommentEditor(page: page, anchor: CGRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2))
+            if !wasCommenting {
+                commentStart = (page, point)
+                drawCommentBox(on: page, from: point, to: point, finish: false)
+            }
         case .textBox:
             let text: String
             if workspace.note.isEmpty {
@@ -983,7 +1016,11 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
 
     override func mouseDragged(with event: NSEvent) {
         pressedPageText = nil
-        if pressedComment != nil { return }
+        if let start = commentStart {
+            let end = convert(convert(event.locationInWindow, from: nil), to: start.page)
+            drawCommentBox(on: start.page, from: start.point, to: end)
+            return
+        }
         if let start = excerptDragStart {
             let point = convert(event.locationInWindow,from:nil)
             if hypot(point.x-start.x,point.y-start.y) >= 5 {
@@ -1007,9 +1044,16 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
                 let distance = hypot(point.x - moveStart.x, point.y - moveStart.y) * scaleFactor
                 if PDFInlineComment.isCard(moving), distance < 3 { return }
                 pendingMove = workspace.beginAnnotationEdit([moving])
+                guard !pendingMove.isEmpty else { return }
                 didMove = true
             }
-            moving.bounds.origin = CGPoint(x: originalOrigin.x + point.x - moveStart.x, y: originalOrigin.y + point.y - moveStart.y)
+            var origin = CGPoint(x: originalOrigin.x + point.x - moveStart.x, y: originalOrigin.y + point.y - moveStart.y)
+            if PDFInlineComment.isCard(moving) {
+                let area = page.bounds(for: .cropBox).insetBy(dx: 6, dy: 6)
+                origin.x = max(area.minX, min(origin.x, area.maxX - moving.bounds.width))
+                origin.y = max(area.minY, min(origin.y, area.maxY - moving.bounds.height))
+            }
+            moving.bounds.origin = origin
             needsDisplay = true
             return
         }
@@ -1034,9 +1078,10 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
     override func mouseUp(with event: NSEvent) {
         let textHit = pressedPageText
         pressedPageText = nil
-        if let pressedComment {
-            self.pressedComment = nil
-            openClickedComment(pressedComment.annotation, on: pressedComment.page, event: event)
+        if let start = commentStart {
+            commentStart = nil
+            let end = convert(convert(event.locationInWindow, from: nil), to: start.page)
+            drawCommentBox(on: start.page, from: start.point, to: end, finish: true)
             return
         }
         if excerptDragStart != nil {

@@ -100,23 +100,14 @@ final class PDFCommentDragHandle: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let jade = NSColor(srgbRed: 0.07, green: 0.39, blue: 0.36, alpha: 1)
-        let size: CGSize
-        switch operation {
-        case .move:
-            jade.withAlphaComponent(0.10).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
-            size = CGSize(width: 26, height: 3)
-        case .left, .right: size = CGSize(width: 5, height: 16)
-        case .top, .bottom: size = CGSize(width: 18, height: 5)
-        default: size = CGSize(width: 10, height: 10)
-        }
-        let rect = CGRect(x: bounds.midX - size.width/2, y: bounds.midY - size.height/2,
-                          width: size.width, height: size.height)
-        let grip = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
-        jade.setFill()
+        guard operation != .move else { return }
+        let diameter: CGFloat = operation.horizontal && operation.vertical ? 9 : 8
+        let grip = NSBezierPath(ovalIn: CGRect(x: bounds.midX - diameter/2, y: bounds.midY - diameter/2,
+                                               width: diameter, height: diameter))
+        NSColor.white.setFill()
         grip.fill()
-        NSColor.white.setStroke()
-        grip.lineWidth = 1
+        jade.setStroke()
+        grip.lineWidth = 1.5
         grip.stroke()
     }
 
@@ -152,6 +143,81 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
         [leftHandle, rightHandle, topHandle, bottomHandle, topLeftHandle, topRightHandle, bottomLeftHandle, resizeHandle]
     }
     private let scroll = NSScrollView()
+    private(set) var boxSelected = false
+    private var press: (point: CGPoint, frame: CGRect)?
+    private var dragged = false
+    override var acceptsFirstResponder: Bool { true }
+
+    func selectBox() {
+        guard draft.supportsStyle, !textView.hasMarkedText() else { return }
+        boxSelected = true
+        layer?.borderWidth = 1.5
+        window?.makeFirstResponder(self)
+        window?.invalidateCursorRects(for: self)
+    }
+
+    func editText(at location: CGPoint? = nil) {
+        boxSelected = false
+        layer?.borderWidth = 1
+        window?.makeFirstResponder(textView)
+        if let location {
+            let index = textView.characterIndexForInsertion(at: textView.convert(location, from: nil))
+            if index <= (textView.string as NSString).length {
+                textView.setSelectedRange(NSRange(location: index, length: 0))
+            }
+        }
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        if boxSelected && !(hit is PDFCommentDragHandle) { return self }
+        return hit
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if boxSelected { addCursorRect(scroll.frame, cursor: .openHand) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard boxSelected, let canvas = superview else { super.mouseDown(with: event); return }
+        press = (canvas.convert(event.locationInWindow, from: nil), frame)
+        dragged = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let press, let canvas = superview else { return }
+        let p = canvas.convert(event.locationInWindow, from: nil)
+        let delta = CGPoint(x: p.x - press.point.x, y: p.y - press.point.y)
+        guard dragged || hypot(delta.x, delta.y) >= 3 else { return }
+        dragged = true
+        moveHandle.onDrag?(.move, press.frame, delta)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { press = nil }
+        if press != nil && !dragged { editText(at: event.locationInWindow) }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard boxSelected else { super.keyDown(with: event); return }
+        let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+        var delta = CGPoint.zero
+        switch event.keyCode {
+        case 53: textView.cancel?(); return
+        case 36, 76:
+            if event.modifierFlags.contains(.command) { textView.save?() }
+            else { editText() }
+            return
+        case 123: delta.x = -step
+        case 124: delta.x = step
+        case 125: delta.y = -step
+        case 126: delta.y = step
+        default: super.keyDown(with: event); return
+        }
+        moveHandle.onDrag?(.move, frame, delta)
+    }
     private var appliedStyle: PDFCommentStyle?
     var content: String { textView.string.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -160,7 +226,7 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.borderWidth = 1
-        layer?.cornerRadius = 7
+        layer?.cornerRadius = 2
         layer?.borderColor = NSColor(srgbRed: 0.07, green: 0.39, blue: 0.36, alpha: 0.8).cgColor
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -172,7 +238,8 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
         textView.autoresizingMask = [.width]
         textView.textContainer?.containerSize = NSSize(width: 220, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainer?.widthTracksTextView = true
-        textView.textContainerInset = NSSize(width: 6, height: 5)
+        textView.textContainerInset = NSSize(width: 1, height: 2)
+        textView.textContainer?.lineFragmentPadding = 1
         textView.setAccessibilityLabel("评论内容")
         textView.string = draft.existing?.contents ?? ""
         textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
@@ -180,7 +247,7 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
         scroll.documentView = textView
         addSubview(scroll)
         if draft.supportsStyle {
-            addSubview(moveHandle)
+            addSubview(moveHandle, positioned: .below, relativeTo: scroll)
             for handle in resizeHandles {
                 handle.fitHeight = { [weak self] in self?.draft.style.automaticHeight = true }
                 addSubview(handle)
@@ -195,19 +262,16 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
         let area = bounds.insetBy(dx: 1, dy: 1)
         guard draft.supportsStyle else { scroll.frame = area; return }
         let w = bounds.width, h = bounds.height
-        let corner = min(20, w / 3, h / 3)
-        let edge = min(10, corner)
-        topLeftHandle.frame = CGRect(x: 0, y: h-corner, width: corner, height: corner)
-        topRightHandle.frame = topLeftHandle.frame.offsetBy(dx: w-corner, dy: 0)
-        bottomLeftHandle.frame = CGRect(x: 0, y: 0, width: corner, height: corner)
-        resizeHandle.frame = bottomLeftHandle.frame.offsetBy(dx: w-corner, dy: 0)
-        leftHandle.frame = CGRect(x: 0, y: corner, width: edge, height: h-2*corner)
-        rightHandle.frame = leftHandle.frame.offsetBy(dx: w-edge, dy: 0)
-        bottomHandle.frame = CGRect(x: corner, y: 0, width: w-2*corner, height: edge)
-        topHandle.frame = bottomHandle.frame.offsetBy(dx: 0, dy: h-edge)
-        let bar = min(15, h/4)
-        moveHandle.frame = CGRect(x: corner, y: h-edge-bar, width: w-2*corner, height: bar)
-        scroll.frame = CGRect(x: edge, y: edge, width: w-2*edge, height: max(0, h-2*edge-bar))
+        let side = min(18, w/3, h/3)
+        let inset = min(7, side/2)
+        moveHandle.frame = bounds
+        scroll.frame = bounds.insetBy(dx: inset, dy: inset)
+        for handle in resizeHandles {
+            let op = handle.operation
+            let x = op.leftEdge ? 0 : op.rightEdge ? w-side : (w-side)/2
+            let y = op.bottomEdge ? 0 : op.topEdge ? h-side : (h-side)/2
+            handle.frame = CGRect(x: x, y: y, width: side, height: side)
+        }
     }
 
     func textDidChange(_ notification: Notification) {
@@ -253,7 +317,7 @@ struct PDFCommentOptions: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("在 PDF 页面上输入评论").foregroundStyle(.secondary)
                     if draft.supportsStyle {
-                        Text("拖动顶部横条移动评论，拖动四边或四角调整大小。双击任一缩放点恢复自动高度。").foregroundStyle(.secondary)
+                        Text("拖动边框移动，拖动圆点缩放，双击圆点恢复自动高度。单击已有评论选框，方向键微调，按住 Shift 加快移动。双击文字编辑。").foregroundStyle(.secondary)
                         typography
                         cardOptions
                     }
