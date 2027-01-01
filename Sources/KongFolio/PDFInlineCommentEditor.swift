@@ -10,6 +10,8 @@ import SwiftUI
     let highlight: PDFSelection?
     let supportsStyle: Bool
     var position: CGPoint?
+    var fitWidthWhileTyping = false
+    var fitText: (() -> Void)?
     @Published var style: PDFCommentStyle
     @Published var hasText: Bool
 
@@ -99,15 +101,16 @@ final class PDFCommentDragHandle: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let jade = NSColor(srgbRed: 0.07, green: 0.39, blue: 0.36, alpha: 1)
         guard operation != .move else { return }
-        let diameter: CGFloat = operation.horizontal && operation.vertical ? 9 : 8
-        let grip = NSBezierPath(ovalIn: CGRect(x: bounds.midX - diameter/2, y: bounds.midY - diameter/2,
-                                               width: diameter, height: diameter))
+        let side = min(9, bounds.width - 1, bounds.height - 1)
+        guard side > 0 else { return }
+        let x = operation.leftEdge ? 0.5 : operation.rightEdge ? bounds.width-side-0.5 : (bounds.width-side)/2
+        let y = operation.bottomEdge ? 0.5 : operation.topEdge ? bounds.height-side-0.5 : (bounds.height-side)/2
+        let grip = NSBezierPath(rect: CGRect(x: x, y: y, width: side, height: side))
         NSColor.white.setFill()
         grip.fill()
-        jade.setStroke()
-        grip.lineWidth = 1.5
+        NSColor(white: 0.35, alpha: 1).setStroke()
+        grip.lineWidth = 1
         grip.stroke()
     }
 
@@ -143,6 +146,7 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
         [leftHandle, rightHandle, topHandle, bottomHandle, topLeftHandle, topRightHandle, bottomLeftHandle, resizeHandle]
     }
     private let scroll = NSScrollView()
+    var onBeginTextEditing: (() -> Void)?
     private(set) var boxSelected = false
     private var press: (point: CGPoint, frame: CGRect)?
     private var dragged = false
@@ -151,12 +155,13 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
     func selectBox() {
         guard draft.supportsStyle, !textView.hasMarkedText() else { return }
         boxSelected = true
-        layer?.borderWidth = 1.5
+        layer?.borderWidth = 1
         window?.makeFirstResponder(self)
         window?.invalidateCursorRects(for: self)
     }
 
     func editText(at location: CGPoint? = nil) {
+        if boxSelected { onBeginTextEditing?() }
         boxSelected = false
         layer?.borderWidth = 1
         window?.makeFirstResponder(textView)
@@ -219,6 +224,7 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
         moveHandle.onDrag?(.move, frame, delta)
     }
     private var appliedStyle: PDFCommentStyle?
+    private var displayScale: CGFloat = 1
     var content: String { textView.string.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     init(draft: PDFCommentDraft) {
@@ -226,8 +232,8 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.borderWidth = 1
-        layer?.cornerRadius = 2
-        layer?.borderColor = NSColor(srgbRed: 0.07, green: 0.39, blue: 0.36, alpha: 0.8).cgColor
+        layer?.cornerRadius = 0
+        layer?.borderColor = NSColor(white: 0.35, alpha: 1).cgColor
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         textView.isRichText = false
@@ -238,12 +244,20 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
         textView.autoresizingMask = [.width]
         textView.textContainer?.containerSize = NSSize(width: 220, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainer?.widthTracksTextView = true
-        textView.textContainerInset = NSSize(width: 1, height: 2)
-        textView.textContainer?.lineFragmentPadding = 1
+        textView.textContainerInset = .zero
+        textView.textContainer?.lineFragmentPadding = 0
         textView.setAccessibilityLabel("评论内容")
         textView.string = draft.existing?.contents ?? ""
         textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
         textView.delegate = self
+        draft.fitText = { [weak self] in
+            guard let self else { return }
+            var style = self.draft.style
+            style.width = PDFInlineComment.fittedWidth(self.content, style: style)
+            style.automaticHeight = true
+            self.draft.fitWidthWhileTyping = true
+            self.draft.style = style
+        }
         scroll.documentView = textView
         addSubview(scroll)
         if draft.supportsStyle {
@@ -262,30 +276,43 @@ final class PDFInlineCommentInput: NSView, NSTextViewDelegate {
         let area = bounds.insetBy(dx: 1, dy: 1)
         guard draft.supportsStyle else { scroll.frame = area; return }
         let w = bounds.width, h = bounds.height
-        let side = min(18, w/3, h/3)
-        let inset = min(7, side/2)
+        let pad = PDFInlineComment.padding
+        let dx = min(w/4, pad.width * displayScale)
+        let dy = min(h/4, pad.height * displayScale)
         moveHandle.frame = bounds
-        scroll.frame = bounds.insetBy(dx: inset, dy: inset)
+        scroll.frame = bounds.insetBy(dx: dx, dy: dy)
+        let side = min(16, w/3)
         for handle in resizeHandles {
             let op = handle.operation
+            let height = min(side, h / 3)
             let x = op.leftEdge ? 0 : op.rightEdge ? w-side : (w-side)/2
-            let y = op.bottomEdge ? 0 : op.topEdge ? h-side : (h-side)/2
-            handle.frame = CGRect(x: x, y: y, width: side, height: side)
+            let y = op.bottomEdge ? 0 : op.topEdge ? h-height : (h-height)/2
+            handle.frame = CGRect(x: x, y: y, width: side, height: height)
         }
     }
 
     func textDidChange(_ notification: Notification) {
         let hasText = !content.isEmpty
         if draft.hasText != hasText { draft.hasText = hasText }
-        if !textView.hasMarkedText() { onTextChange?() }
+        guard !textView.hasMarkedText() else { return }
+        if draft.fitWidthWhileTyping && hasText {
+            let width = PDFInlineComment.fittedWidth(content, style: draft.style)
+            if width != draft.style.width { draft.style.width = width; return }
+        }
+        onTextChange?()
     }
 
     func applyStyle(_ style: PDFCommentStyle, scale: CGFloat) {
         var visualStyle = style
-        visualStyle.fontSize = Int(min(max(CGFloat(visualStyle.fontSize) * scale, 9), 220).rounded())
-        guard visualStyle != appliedStyle else { return }
+        // Resizing should not reformat the storage or reset the insertion point.
+        visualStyle.width = 0
+        visualStyle.height = 0
+        visualStyle.automaticHeight = false
+        guard visualStyle != appliedStyle || displayScale != scale else { return }
+        displayScale = scale
+        needsLayout = true
         appliedStyle = visualStyle
-        textView.font = visualStyle.font
+        textView.font = visualStyle.scaledFont(scale)
         textView.alignment = visualStyle.alignment.native
         textView.textColor = visualStyle.ink
         textView.insertionPointColor = visualStyle.ink
@@ -317,7 +344,7 @@ struct PDFCommentOptions: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("在 PDF 页面上输入评论").foregroundStyle(.secondary)
                     if draft.supportsStyle {
-                        Text("拖动边框移动，拖动圆点缩放，双击圆点恢复自动高度。单击已有评论选框，方向键微调，按住 Shift 加快移动。双击文字编辑。").foregroundStyle(.secondary)
+                        Text("拖动边框移动，拖动方块缩放，双击方块恢复自动高度。单击已有评论选框，方向键微调，按住 Shift 加快移动。双击文字编辑。").foregroundStyle(.secondary)
                         typography
                         cardOptions
                     }
@@ -369,10 +396,14 @@ struct PDFCommentOptions: View {
                     .disabled(draft.style.transparent)
                 Toggle("透明", isOn: $draft.style.transparent)
             }
-            Stepper("宽 \(draft.style.width) pt", value: $draft.style.width, in: 80...1200, step: 10)
+            Stepper("宽 \(draft.style.width) pt", value: Binding(
+                get: { draft.style.width },
+                set: { value in draft.fitWidthWhileTyping = false; draft.style.width = value }
+            ), in: 48...1200, step: 10)
                 .accessibilityLabel("评论框宽度")
+            Button("适应文字大小") { draft.fitText?() }.disabled(!draft.hasText)
             Toggle("自动高度", isOn: $draft.style.automaticHeight)
-            Stepper("高 \(draft.style.height) pt", value: $draft.style.height, in: 28...1200, step: 10)
+            Stepper("高 \(draft.style.height) pt", value: $draft.style.height, in: 20...1200, step: 10)
                 .disabled(draft.style.automaticHeight)
                 .accessibilityLabel("评论框高度")
         }
@@ -381,5 +412,65 @@ struct PDFCommentOptions: View {
     private func colorBinding(_ value: Binding<UInt32>) -> Binding<Color> {
         Binding(get: { Color(nsColor: PDFCommentStyle.color(value.wrappedValue)) },
                 set: { if let color = PDFCommentStyle.rgb(NSColor($0)) { value.wrappedValue = color } })
+    }
+}
+
+// Draw at the window's backing resolution instead of enlarging PDFKit's cached
+// appearance. The original FreeText remains in the document for other readers.
+final class PDFCommentTextSurface: NSView {
+    weak var annotation: PDFAnnotation?
+    private let style: PDFCommentStyle
+    private let storage: NSTextStorage
+    private let manager = NSLayoutManager()
+    private let container = NSTextContainer(containerSize: .zero)
+    private var scale: CGFloat = 1
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    init(_ annotation: PDFAnnotation, style: PDFCommentStyle) {
+        self.annotation = annotation
+        self.style = style
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = style.alignment.native
+        storage = NSTextStorage(string: annotation.contents ?? "", attributes: [
+            .font: style.font, .foregroundColor: style.ink, .paragraphStyle: paragraph
+        ])
+        super.init(frame: .zero)
+        container.lineFragmentPadding = 0
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func place(_ rect: CGRect, scale: CGFloat) {
+        if self.scale != scale {
+            self.scale = scale
+            storage.addAttribute(.font, value: style.scaledFont(scale), range: NSRange(location: 0, length: storage.length))
+            needsDisplay = true
+        }
+        if frame != rect { frame = rect }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let annotation, annotation.shouldDisplay else { return }
+        style.fill.setFill()
+        NSBezierPath(rect: bounds).fill()
+        if style.frame != .none {
+            let stroke = NSBezierPath(rect: bounds.insetBy(dx: scale/2, dy: scale/2))
+            stroke.lineWidth = scale
+            if style.frame == .dashed { stroke.setLineDash([4*scale, 3*scale], count: 2, phase: 0) }
+            NSColor.black.setStroke()
+            stroke.stroke()
+        }
+        let pad = PDFInlineComment.padding
+        let rect = bounds.insetBy(dx: pad.width*scale, dy: pad.height*scale)
+        guard !rect.isEmpty else { return }
+        container.containerSize = CGSize(width: rect.width, height: .greatestFiniteMagnitude)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: bounds).addClip()
+        manager.drawGlyphs(forGlyphRange: manager.glyphRange(for: container), at: rect.origin)
     }
 }

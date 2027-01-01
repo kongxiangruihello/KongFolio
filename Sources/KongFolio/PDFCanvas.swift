@@ -91,7 +91,10 @@ private struct NativePDFCanvas: NSViewRepresentable {
         }
         if context.coordinator.revision != workspace.revision {
             // PDFKit already lays out an assigned document or a new display mode.
-            if !replaced && !layoutChanged { view.layoutDocumentView() }
+            let change = workspace.commentRevision
+            let commentOnly = change?.before == context.coordinator.revision && change?.after == workspace.revision
+            if !replaced && !layoutChanged && !commentOnly { view.layoutDocumentView() }
+            view.refreshCommentText(invalidate: true)
             context.coordinator.revision = workspace.revision
         }
         context.coordinator.observeScroll(view: view)

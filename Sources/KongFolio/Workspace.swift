@@ -74,6 +74,8 @@ import UniformTypeIdentifiers
     @Published var selection = 0
     @Published var selectedPages: Set<Int> = [0]
     @Published var rangeText = ""
+    // Only this exact revision transition is safe to redraw without page layout.
+    var commentRevision: (before: UUID, after: UUID)?
     @Published var revision = UUID()
     @Published var title = "未命名文档"
     @Published var readingLocked = false

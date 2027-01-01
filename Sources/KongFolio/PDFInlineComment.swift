@@ -23,7 +23,7 @@ enum PDFInlineComment {
         var style = PDFCommentStyle()
         guard isCard(annotation) else { return style }
         let width = annotation.bounds.width
-        if width.isFinite, width >= 80 { style.width = Int(min(width, 1200).rounded()) }
+        if width.isFinite, width >= 48 { style.width = Int(min(width, 1200).rounded()) }
         if let font = annotation.font, font.pointSize.isFinite {
             style.fontSize = Int(min(max(font.pointSize, 8), 72).rounded())
         }
@@ -94,18 +94,33 @@ enum PDFInlineComment {
         }
     }
 
+    // Use the same line fragments and margins as the inline NSTextView.
+    static let padding = CGSize(width: 6, height: 3)
+
+    static func measuredText(_ text: String, font: NSFont, width: CGFloat) -> CGSize {
+        let storage = NSTextStorage(string: text.isEmpty ? "字" : text, attributes: [.font: font])
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(containerSize: CGSize(width: max(1, width), height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        manager.ensureLayout(for: container)
+        return manager.usedRect(for: container).size
+    }
+
+    static func fittedWidth(_ text: String, style: PDFCommentStyle) -> Int {
+        let line = measuredText(text, font: style.font, width: 1200)
+        return min(360, max(48, Int(ceil(line.width + 2 * padding.width + 2))))
+    }
+
     private static func cardSize(_ text: String, style: PDFCommentStyle, in box: CGRect) -> CGSize {
         let width = min(CGFloat(style.width), max(1, box.width - 12))
         let availableHeight = max(1, box.height - 12)
         if !style.automaticHeight {
             return CGSize(width: width, height: min(CGFloat(style.height), availableHeight))
         }
-        let rect = (text as NSString).boundingRect(
-            with: CGSize(width: max(1, width - 16), height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: style.font]
-        )
-        return CGSize(width: width, height: min(availableHeight, max(28, ceil(rect.height) + 16)))
+        let size = measuredText(text, font: style.font, width: width - 2 * padding.width)
+        return CGSize(width: width, height: min(availableHeight, max(20, ceil(size.height) + 2 * padding.height)))
     }
 
     private static func contained(_ rect: CGRect, in page: CGRect) -> CGRect {
@@ -126,6 +141,7 @@ enum PDFInlineComment {
                            style: PDFCommentStyle? = nil, position: CGPoint? = nil) -> Bool {
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty, !busy, !readingLocked, page.document === document else { return false }
+        let priorRevision = revision
         if let existing {
             guard existing.page === page else { return false }
             let unchangedStyle = PDFInlineComment.style(of: existing)
@@ -146,6 +162,10 @@ enum PDFInlineComment {
             let highlights = highlight.map { addMarkup($0, style: .highlight, color: markupColor, note: "") } ?? []
             page.addAnnotation(comment)
             recordAnnotationsAdded(highlights + [comment])
+        }
+        guard revision != priorRevision else { return true }
+        if highlight == nil {
+            commentRevision = (priorRevision, revision)
         }
         status = "PDF 评论已保存"
         pdfView?.needsDisplay = true

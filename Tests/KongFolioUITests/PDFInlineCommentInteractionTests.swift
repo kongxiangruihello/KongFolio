@@ -97,6 +97,11 @@ final class PDFInlineCommentInteractionTests: XCTestCase {
 
         input.textView.insertText("就地输入的评论", replacementRange: NSRange(location: NSNotFound, length: 0))
         XCTAssertTrue(input.draft.hasText)
+        XCTAssertTrue(input.draft.fitWidthWhileTyping)
+        XCTAssertLessThan(input.draft.style.width, 148)
+        XCTAssertEqual(input.draft.style.backgroundColor, 0xFFFFFF)
+        XCTAssertEqual(try XCTUnwrap(input.textView.font).pointSize,
+                       CGFloat(input.draft.style.fontSize) * view.scaleFactor, accuracy: 0.01)
         input.draft.style.textColor = 0x254E9E
         input.draft.style.alignment = .center
         XCTAssertEqual(input.textView.alignment, .center)
@@ -122,6 +127,7 @@ final class PDFInlineCommentInteractionTests: XCTestCase {
         XCTAssertTrue(input.draft.style.automaticHeight)
         XCTAssertEqual(input.frame.maxX, first.maxX, accuracy: 1)
         XCTAssertGreaterThan(input.frame.width, first.width)
+        XCTAssertFalse(input.draft.fitWidthWhileTyping)
         try drag(input.topHandle, x: 30, y: 18)
         XCTAssertFalse(input.draft.style.automaticHeight)
         XCTAssertEqual(input.frame.minY, first.minY, accuracy: 1)
@@ -143,6 +149,14 @@ final class PDFInlineCommentInteractionTests: XCTestCase {
         XCTAssertNil(view.commentEditor)
         let added = try XCTUnwrap(page.annotations.first { $0 !== card })
         XCTAssertEqual(added.contents, "就地输入的评论")
+        XCTAssertEqual(workspace.commentRevision?.after, workspace.revision)
+        view.placeCommentText()
+        let surface = try XCTUnwrap(view.commentSurfaces.first { $0.annotation === added })
+        XCTAssertNil(surface.hitTest(surface.frame.origin))
+        XCTAssertEqual(surface.frame, view.convert(added.bounds, from: page))
+        let version = workspace.revision
+        XCTAssertTrue(workspace.saveInlineComment("就地输入的评论", page: page, anchor: anchor, existing: added))
+        XCTAssertEqual(workspace.revision, version)
         XCTAssertEqual(PDFInlineComment.style(of: added).textColor, 0x254E9E)
         XCTAssertEqual(added.bounds.minX, resized.minX, accuracy: 1)
         XCTAssertEqual(added.bounds.maxY, resized.maxY, accuracy: 1)

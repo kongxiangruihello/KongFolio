@@ -76,7 +76,56 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         }
     }
 
+    private(set) var commentSurfaces: [PDFCommentTextSurface] = []
+    private var surfacePages: [ObjectIdentifier] = []
+    private var refreshPending = false
+
+    func refreshCommentText(invalidate: Bool = false) {
+        if invalidate { surfacePages.removeAll() }
+        guard !refreshPending, document != nil else { return }
+        refreshPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.refreshPending = false
+            self.placeCommentText()
+        }
+    }
+
+    func placeCommentText() {
+        guard document != nil else { return }
+        let pages = visiblePages.filter { $0.rotation % 360 == 0 && $0.displaysAnnotations }
+        let ids = pages.map { ObjectIdentifier($0) }
+        if ids != surfacePages || ids.isEmpty && !commentSurfaces.isEmpty {
+            commentSurfaces.forEach { $0.removeFromSuperview() }
+            commentSurfaces.removeAll()
+            surfacePages = ids
+            for page in pages {
+                for item in page.annotations where item.shouldDisplay && PDFInlineComment.isCard(item) {
+                    let style = PDFInlineComment.style(of: item)
+                    guard !style.transparent else { continue }
+                    let surface = PDFCommentTextSurface(item, style: style)
+                    commentSurfaces.append(surface)
+                    if let editor = commentEditor {
+                        addSubview(surface, positioned: .below, relativeTo: editor)
+                    } else {
+                        addSubview(surface)
+                    }
+                }
+            }
+        }
+        for surface in commentSurfaces {
+            guard let item = surface.annotation, let page = item.page, item.shouldDisplay else {
+                surface.isHidden = true
+                continue
+            }
+            let rect = convert(item.bounds, from: page)
+            surface.isHidden = !bounds.intersects(rect)
+            if !surface.isHidden { surface.place(rect, scale: scaleFactor) }
+        }
+    }
+
     func refreshSourceHighlight() {
+        refreshCommentText()
         positionCommentEditor()
         sourceHighlight?.needsDisplay = true
         searchHighlight?.needsDisplay = true
@@ -176,6 +225,9 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         excerptDragStart = nil; excerptDragSource = nil
         strokePreview.annotation = nil; strokePreview.page = nil
         strokePreview.removeFromSuperview(); regionView.removeFromSuperview(); readingGuide.removeFromSuperview()
+        commentSurfaces.forEach { $0.removeFromSuperview() }
+        commentSurfaces.removeAll()
+        surfacePages.removeAll()
         clearSelection(); highlightedSelections = nil; delegate = nil; document = nil; workspace = nil
 
     }
@@ -563,7 +615,13 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
             self?.positionCommentEditor(style: style)
         }
         workspace.store?.focus(workspace)
-        if commentStart == nil { workspace.store?.pdfCommentOptionsWorkspaceID = workspace.id }
+        editor.onBeginTextEditing = { [weak workspace] in
+            guard let workspace else { return }
+            if workspace.store?.pdfCommentOptionsWorkspaceID != workspace.id {
+                workspace.store?.pdfCommentOptionsWorkspaceID = workspace.id
+            }
+        }
+        if commentStart == nil && !selectBox { workspace.store?.pdfCommentOptionsWorkspaceID = workspace.id }
         if selectBox { editor.selectBox() } else { editor.editText() }
     }
 
@@ -578,6 +636,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         guard let editor = commentEditor, editor.draft.page === page, editor.draft.existing == nil else { return }
         let draft = editor.draft
         var style = draft.style
+        draft.fitWidthWhileTyping = !drawing
         if drawing {
             style.width = Int(min(1200, box.width).rounded())
             style.automaticHeight = box.height * scaleFactor < 12
@@ -585,6 +644,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
             draft.position = CGPoint(x: box.minX, y: box.maxY)
         } else {
             style = PDFCommentStyle()
+            style.width = 148
             draft.position = start
         }
         draft.style = style.normalized
@@ -601,8 +661,8 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         guard !editor.isHidden else { return }
         let available = bounds.insetBy(dx: 4, dy: 4)
         guard available.width > 0, available.height > 0 else { return }
-        let width = min(max(84, card.width), available.width)
-        let height = min(max(42, card.height), available.height)
+        let width = min(card.width, available.width)
+        let height = min(card.height, available.height)
         let x = min(max(available.minX, card.minX), available.maxX - width)
         let top = min(max(available.minY + height, card.maxY), available.maxY)
         let frame = CGRect(x: x, y: top - height, width: width, height: height)
@@ -637,10 +697,10 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
             let top = min(max(area.minY + min(area.height, max(height, frame.height)), frame.maxY + delta.y), area.maxY)
             requested = CGRect(x: x, y: top - height, width: width, height: height)
         default:
-            let minimum = convert(CGRect(x: 0, y: 0, width: 80, height: 28), from: draft.page).size
+            let minimum = convert(CGRect(x: 0, y: 0, width: 48, height: 20), from: draft.page).size
             let maximum = convert(CGRect(x: 0, y: 0, width: 1200, height: 1200), from: draft.page).size
             requested = operation.resized(frame, by: delta, in: area,
-                minimum: CGSize(width: max(84, minimum.width), height: max(42, minimum.height)),
+                minimum: minimum,
                 maximum: maximum)
         }
         guard !requested.isEmpty else { return }
@@ -653,6 +713,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
             let card = PDFInlineComment.cardBounds(for: editor.content, anchor: draft.anchor, on: draft.page,
                                                     style: style, existing: draft.existing, position: draft.position)
             if changesWidth {
+                draft.fitWidthWhileTyping = false
                 style.width = Int(pageRect.width.rounded())
             } else {
                 pageRect.origin.x = card.minX
@@ -689,7 +750,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         }
         dismissCommentEditor()
         clearSelection()
-        documentView?.needsDisplay = true
+        refreshCommentText(invalidate: true)
         needsDisplay = true
         return true
     }
@@ -1054,6 +1115,7 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
                 origin.y = max(area.minY, min(origin.y, area.maxY - moving.bounds.height))
             }
             moving.bounds.origin = origin
+            if PDFInlineComment.isCard(moving) { refreshCommentText() }
             needsDisplay = true
             return
         }
@@ -1107,7 +1169,14 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         if let moving {
             let completedDrag = didMove
             let page = drawingPage
-            if completedDrag { workspace?.commitAnnotationEdit(pendingMove) }
+            if completedDrag, let workspace {
+                let before = workspace.revision
+                workspace.commitAnnotationEdit(pendingMove)
+                if PDFInlineComment.isCard(moving), before != workspace.revision {
+                    workspace.commentRevision = (before, workspace.revision)
+                    refreshCommentText(invalidate: true)
+                }
+            }
             self.moving = nil
             pendingMove = []
             drawingPage = nil

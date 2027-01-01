@@ -37,12 +37,16 @@ struct PDFCommentStyle: Codable, Equatable {
     var height: Int = 88
     var automaticHeight = true
     var frame: Frame = .none
-    var textColor: UInt32 = 0x263833
-    var backgroundColor: UInt32 = 0xFFF7DC
+    var textColor: UInt32 = 0x181818
+    var backgroundColor: UInt32 = 0xFFFFFF
     var transparent = false
 
     var font: NSFont {
-        let size = CGFloat(fontSize)
+        scaledFont(1)
+    }
+
+    func scaledFont(_ scale: CGFloat) -> NSFont {
+        let size = max(1, CGFloat(fontSize) * scale)
         let weight: NSFont.Weight = bold ? .bold : .regular
         let base = NSFont.systemFont(ofSize: size, weight: weight)
         let font: NSFont
@@ -60,8 +64,8 @@ struct PDFCommentStyle: Codable, Equatable {
     var normalized: Self {
         var style = self
         style.fontSize = min(max(fontSize, 8), 72)
-        style.width = min(max(width, 80), 1200)
-        style.height = min(max(height, 28), 1200)
+        style.width = min(max(width, 48), 1200)
+        style.height = min(max(height, 20), 1200)
         return style
     }
 
