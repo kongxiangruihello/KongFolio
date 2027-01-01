@@ -154,6 +154,16 @@ final class PDFInlineCommentInteractionTests: XCTestCase {
         let surface = try XCTUnwrap(view.commentSurfaces.first { $0.annotation === added })
         XCTAssertNil(surface.hitTest(surface.frame.origin))
         XCTAssertEqual(surface.frame, view.convert(added.bounds, from: page))
+        let bitmap = try XCTUnwrap(surface.bitmapImageRepForCachingDisplay(in: surface.bounds))
+        surface.cacheDisplay(in: surface.bounds, to: bitmap)
+        var inkPixels = 0
+        for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+            for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if color.blueComponent - color.redComponent > 0.1 { inkPixels += 1 }
+            }
+        }
+        XCTAssertGreaterThan(inkPixels, 10, "The saved comment must draw text, not just its background")
         let version = workspace.revision
         XCTAssertTrue(workspace.saveInlineComment("就地输入的评论", page: page, anchor: anchor, existing: added))
         XCTAssertEqual(workspace.revision, version)

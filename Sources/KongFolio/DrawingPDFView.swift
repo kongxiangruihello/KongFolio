@@ -16,7 +16,9 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
         super.layout()
         readingGuide.needsDisplay = true
         refreshSourceHighlight()
+        let awaitingLayout = workspace?.pendingOpenLayout != nil
         workspace?.recordFirstReaderLayout(self)
+        if awaitingLayout { refreshCommentText() }
     }
     private var sourceHighlight: ReadingSourceOverlay?
     var searchHighlightRects: [CGRect] { searchHighlight?.rects ?? [] }
@@ -82,11 +84,15 @@ final class DrawingPDFView: ManagedPDFView, SignaturePlacing, ReadingResourceRel
 
     func refreshCommentText(invalidate: Bool = false) {
         if invalidate { surfacePages.removeAll() }
-        guard !refreshPending, document != nil else { return }
+        // Initial PDF page layout must finish before querying visiblePages or
+        // materializing annotation dictionaries. Layout schedules another pass.
+        guard !refreshPending, window != nil, workspace?.pendingOpenLayout == nil,
+              document != nil else { return }
         refreshPending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.refreshPending = false
+            guard self.window != nil, self.workspace?.pendingOpenLayout == nil else { return }
             self.placeCommentText()
         }
     }
